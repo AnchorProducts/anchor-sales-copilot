@@ -616,7 +616,7 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
   // order; custom groups follow in first-seen order.
   const solutionSections = useMemo(() => {
     const catLabelByKey = new Map(SOLUTION_CATEGORIES.map((c) => [c.key, c.label]));
-    type Card = { key: string; product: ProductRow; displayName: string };
+    type Card = { key: string; product: ProductRow; displayName: string; subgroup?: string };
     type Group = { key: string; label: string; cards: Card[]; placeholders: CatalogSolution[] };
     const groups = new Map<string, Group>();
     const ensure = (label: string): Group => {
@@ -637,8 +637,12 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
       const product = findProductForCatalog(item);
       if (product) matchedIds.add(product.id);
       if (product && isItemLive(item)) {
-        const label = effectiveGroupLabel(product, catLabelByKey.get(item.category));
-        ensure(label).cards.push({ key: `cat:${item.key}`, product, displayName: item.label });
+        const catLabel = catLabelByKey.get(item.category);
+        const label = effectiveGroupLabel(product, catLabel);
+        // The catalog sub-heading only applies while the box sits in its own
+        // category; a box moved elsewhere renders ungrouped there.
+        const subgroup = catLabel && norm(label) === norm(catLabel) ? item.subgroup : undefined;
+        ensure(label).cards.push({ key: `cat:${item.key}`, product, displayName: item.label, subgroup });
       } else {
         // Coming-soon placeholder lives in the catalog category, not any override.
         ensure(catLabelByKey.get(item.category) ?? "Other").placeholders.push(item);
@@ -654,6 +658,35 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
     return Array.from(groups.values());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, products, counts, hiddenSolutionKeys]);
+
+  // Splits a section into its catalog sub-headings (e.g. Electrical Boxes,
+  // H-Frames) in first-seen catalog order; anything without one comes last
+  // with no heading. A section with no sub-headings comes back as one block.
+  function subgroupSolutionSection(section: (typeof solutionSections)[number]) {
+    type Sub = {
+      label?: string;
+      cards: (typeof section.cards)[number][];
+      placeholders: CatalogSolution[];
+    };
+    const order = new Map<string, number>();
+    SOLUTION_CATALOG.forEach((item) => {
+      if (item.subgroup && !order.has(item.subgroup)) order.set(item.subgroup, order.size);
+    });
+    const subs = new Map<string, Sub>();
+    const get = (label?: string) => {
+      const k = label ?? "";
+      let sub = subs.get(k);
+      if (!sub) {
+        sub = { label, cards: [], placeholders: [] };
+        subs.set(k, sub);
+      }
+      return sub;
+    };
+    for (const c of section.cards) get(c.subgroup).cards.push(c);
+    for (const p of section.placeholders) get(p.subgroup).placeholders.push(p);
+    const rank = (s: Sub) => (s.label ? order.get(s.label) ?? order.size : Number.MAX_SAFE_INTEGER);
+    return Array.from(subs.values()).sort((a, b) => rank(a) - rank(b));
+  }
 
   const anchorRows = useMemo(
     () => nonSolutionProducts.filter((p) => p.section === "anchor"),
@@ -1055,24 +1088,33 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
                     </button>
                     {!isCollapsed && (
                       <div className="grid gap-2">
-                        {section.cards.map((card) => (
-                          <SolutionCard
-                            key={card.key}
-                            product={card.product}
-                            displayName={card.displayName}
-                            openLabel={t("open")}
-                            title={t("openTackleBox")}
-                            fileCount={counts[card.product.id]}
-                          />
-                        ))}
-                        {section.placeholders.map((item) => (
-                          <ComingSoonCard
-                            key={item.key}
-                            label={item.label}
-                            isAdmin={isAdmin}
-                            pending={creatingKey === item.key}
-                            onAdminOpen={() => adminOpenComingSoon(item)}
-                          />
+                        {subgroupSolutionSection(section).map((sub) => (
+                          <div key={sub.label ?? "_"} className="grid gap-2">
+                            {sub.label && (
+                              <div className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-black/45">
+                                {sub.label}
+                              </div>
+                            )}
+                            {sub.cards.map((card) => (
+                              <SolutionCard
+                                key={card.key}
+                                product={card.product}
+                                displayName={card.displayName}
+                                openLabel={t("open")}
+                                title={t("openTackleBox")}
+                                fileCount={counts[card.product.id]}
+                              />
+                            ))}
+                            {sub.placeholders.map((item) => (
+                              <ComingSoonCard
+                                key={item.key}
+                                label={item.label}
+                                isAdmin={isAdmin}
+                                pending={creatingKey === item.key}
+                                onAdminOpen={() => adminOpenComingSoon(item)}
+                              />
+                            ))}
+                          </div>
                         ))}
                       </div>
                     )}
