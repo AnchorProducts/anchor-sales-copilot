@@ -688,6 +688,10 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
     return Array.from(subs.values()).sort((a, b) => rank(a) - rank(b));
   }
 
+  function subgroupDomId(sectionKey: string, label: string) {
+    return `solution-subgroup-${sectionKey}-${norm(label).replace(/[^a-z0-9]+/g, "-")}`;
+  }
+
   const anchorRows = useMemo(
     () => nonSolutionProducts.filter((p) => p.section === "anchor"),
     [nonSolutionProducts]
@@ -746,6 +750,19 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
     if (potm?.kind === "group") {
       const section = solutionSections.find((s) => norm(s.label) === norm(potm.group));
       if (!section || (section.cards.length === 0 && section.placeholders.length === 0)) return null;
+      if (potm.subgroup) {
+        const sub = subgroupSolutionSection(section).find(
+          (x) => x.label && norm(x.label) === norm(potm.subgroup)
+        );
+        if (!sub?.label) return null;
+        return {
+          kind: "group" as const,
+          label: sub.label,
+          sectionKey: section.key,
+          subgroupId: subgroupDomId(section.key, sub.label),
+          note: potm.note,
+        };
+      }
       return { kind: "group" as const, label: section.label, sectionKey: section.key, note: potm.note };
     }
     if (!potmProduct) return null;
@@ -762,13 +779,14 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
     return { kind: "product" as const, label, href: productHref(potmProduct), note: potm?.note };
   }, [potm, potmProduct, solutionSections]);
 
-  function focusSolutionGroup(sectionKey: string) {
+  function focusSolutionGroup(sectionKey: string, subgroupId?: string) {
     setCollapsed((prev) => ({ ...prev, [sectionKey]: false }));
     // Wait for the expand to paint before scrolling, or we land at the old offset.
     requestAnimationFrame(() => {
-      document
-        .getElementById(`solution-section-${sectionKey}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const target =
+        (subgroupId && document.getElementById(subgroupId)) ||
+        document.getElementById(`solution-section-${sectionKey}`);
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   }
 
@@ -780,6 +798,8 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
     setPotmDraft(
       potm?.kind === "product"
         ? `product:${potm.productId}`
+        : potm?.kind === "group" && potm.subgroup
+        ? `subgroup:${JSON.stringify([potm.group, potm.subgroup])}`
         : potm?.kind === "group"
         ? `group:${potm.group}`
         : ""
@@ -792,8 +812,18 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
     setPotmMsg(null);
     const [kind, ...rest] = potmDraft.split(":");
     const rawValue = rest.join(":");
+    let sub: [string, string] | null = null;
+    if (kind === "subgroup") {
+      try {
+        sub = JSON.parse(rawValue);
+      } catch {
+        sub = null;
+      }
+    }
     const setting: ProductOfMonth | null =
-      kind === "product" && rawValue
+      sub && sub[0] && sub[1]
+        ? { kind: "group", group: sub[0], subgroup: sub[1] }
+        : kind === "product" && rawValue
         ? { kind: "product", productId: rawValue }
         : kind === "group" && rawValue
         ? { kind: "group", group: rawValue }
@@ -979,7 +1009,7 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
             ) : (
               <button
                 type="button"
-                onClick={() => focusSolutionGroup(potmView.sectionKey)}
+                onClick={() => focusSolutionGroup(potmView.sectionKey, potmView.subgroupId)}
                 className={potmPillClass}
               >
                 <PotmPillContent label={potmView.label} note={potmView.note} />
@@ -1018,6 +1048,22 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
                   </option>
                 ))}
               </optgroup>
+              {visibleSolutionSections.some((s) => subgroupSolutionSection(s).some((x) => x.label)) && (
+                <optgroup label="Sub-groups">
+                  {visibleSolutionSections.flatMap((s) =>
+                    subgroupSolutionSection(s)
+                      .filter((x) => x.label)
+                      .map((x) => (
+                        <option
+                          key={`sg:${s.key}:${x.label}`}
+                          value={`subgroup:${JSON.stringify([s.label, x.label])}`}
+                        >
+                          {x.label} — {s.label}
+                        </option>
+                      ))
+                  )}
+                </optgroup>
+              )}
               <optgroup label="Products">
                 {visibleSolutionSections.flatMap((s) =>
                   s.cards.map((c) => (
@@ -1089,7 +1135,11 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
                     {!isCollapsed && (
                       <div className="grid gap-2">
                         {subgroupSolutionSection(section).map((sub) => (
-                          <div key={sub.label ?? "_"} className="grid gap-2">
+                          <div
+                            key={sub.label ?? "_"}
+                            id={sub.label ? subgroupDomId(section.key, sub.label) : undefined}
+                            className="grid gap-2 scroll-mt-20"
+                          >
                             {sub.label && (
                               <div className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-black/45">
                                 {sub.label}
