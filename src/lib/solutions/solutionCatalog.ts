@@ -99,6 +99,7 @@ export const SOLUTION_CATALOG: CatalogSolution[] = [
   { key: "equipment-screen", label: "Equipment Screen", category: "accessories", legacyName: "6' U-Screen Support Frame - Metal Panel & Louver", legacyFolder: "solutions/6-u-screen-support-frame-metal-panel-and-louver" },
   { key: "camera-mount", label: "Camera & Light Mount", category: "accessories", legacyName: "Roof Mount & Wall Mount Light w/o Mounting Plate", legacyFolder: "solutions/light-mount" },
   { key: "guy-wire-kit", label: "Guy Wire Kit", category: "accessories", legacyFolder: "solutions/guy-wire-kit" },
+  { key: "lightning-securement", label: "Lightning Securement", category: "accessories", legacyFolder: "solutions/lightning" },
 ];
 
 export function getCategoryLabel(key: SolutionCategoryKey): string {

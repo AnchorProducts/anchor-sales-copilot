@@ -74,6 +74,8 @@ export const SPECIAL_PREFIXES_BY_NAME: Record<string, string[]> = {
   "Existing Mechanical Tie-Down": ["solutions/existing-mechanical-tie-down"],
   "Camera w/ Mounting Plate": ["solutions/camera-mount"],
   "Roof Mount & Wall Mount Light w/o Mounting Plate": ["solutions/light-mount"],
+  // Anchors-section box for the warranty PDFs the website library also lists.
+  Warranties: ["anchor/warranties"],
   "Roof-Mounted Elevated Stack Securement": ["solutions/elevated-stack/roof-stack"],
   "Wall-Mounted Elevated Stack Securement": ["solutions/elevated-stack/wall-stack"],
   "Tower/Stack Securement - 2000 Series U-Anchor": ["solutions/elevated-stack/Tower"],
@@ -158,6 +160,9 @@ export function sharedFilesForPrefixes(prefixes: string[]): string[] {
 
 export const MERGED_FOLDERS_BY_NAME: Record<string, string[]> = {
   "Roof Mount & Wall Mount Light w/o Mounting Plate": ["solutions/camera-mount"],
+  // The box's own folder (solutions/lightning-securement) holds only jobsite
+  // photos; the sales sheet, case study and drawing live in solutions/lightning.
+  "Lightning Securement": ["solutions/lightning"],
 };
 
 export function mergedFoldersForProduct(name: string): string[] {
