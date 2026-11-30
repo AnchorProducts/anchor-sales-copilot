@@ -9,6 +9,8 @@ type StorageItem = {
   name: string;
   id?: string | null;
   metadata?: any | null;
+  updated_at?: string | null;
+  created_at?: string | null;
 };
 
 const PAGE_SIZE = 1000;
@@ -30,7 +32,8 @@ function isInternalPath(path: string) {
 
 async function listRecursive(bucket: string, prefix: string) {
   const root = cleanPrefix(prefix);
-  if (!root) return [];
+  const dates: Record<string, string> = {};
+  if (!root) return { paths: [] as string[], dates };
 
   const out: string[] = [];
   const queue: string[] = [root];
@@ -65,7 +68,12 @@ async function listRecursive(bucket: string, prefix: string) {
         const fullPath = dir ? `${dir}/${name}` : name;
 
         if (isFolder) queue.push(fullPath);
-        else out.push(fullPath);
+        else {
+          out.push(fullPath);
+          // Last time the file was written (a Replace bumps it).
+          const when = item.updated_at || item.created_at;
+          if (when) dates[fullPath] = when;
+        }
       }
 
       if (items.length < PAGE_SIZE) break;
@@ -73,7 +81,7 @@ async function listRecursive(bucket: string, prefix: string) {
     }
   }
 
-  return Array.from(new Set(out)).sort();
+  return { paths: Array.from(new Set(out)).sort(), dates };
 }
 
 export async function GET(req: Request) {
@@ -85,12 +93,14 @@ export async function GET(req: Request) {
     if (!prefix) return NextResponse.json({ paths: [] }, { status: 200 });
 
     // ✅ Always list using admin (works on mobile even without cookies)
-    const paths = await listRecursive("knowledge", prefix);
+    const { paths, dates } = await listRecursive("knowledge", prefix);
 
     // ✅ IMPORTANT: if you want this endpoint to be public, filter internal here
     const publicOnly = paths.filter((p) => !isInternalPath(p));
+    const publicDates: Record<string, string> = {};
+    for (const p of publicOnly) if (dates[p]) publicDates[p] = dates[p];
 
-    return NextResponse.json({ paths: publicOnly }, { status: 200 });
+    return NextResponse.json({ paths: publicOnly, dates: publicDates }, { status: 200 });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || String(e) }, { status: 500 });
   }

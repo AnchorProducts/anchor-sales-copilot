@@ -54,6 +54,8 @@ type AssetRow = {
   path: string;
   visibility: "public" | "internal";
   created_at: string;
+  // When the file was last written in storage (upload or Replace). Admin-only display.
+  updated_at?: string | null;
 };
 
 type ProfileRow = { id: string; role: string };
@@ -373,8 +375,17 @@ async function fetchKnowledgePaths(supabase: ReturnType<typeof supabaseBrowser>,
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json?.error || `knowledge-list failed: ${res.status}`);
 
-  const paths = (json?.paths as string[]) || [];
-  return paths.filter((p) => !isFolderLike(p));
+  const paths = ((json?.paths as string[]) || []).filter((p) => !isFolderLike(p));
+  const dates = (json?.dates as Record<string, string>) || {};
+  return { paths, dates };
+}
+
+// "Nov 24, 2026" — the date a sheet was last uploaded or replaced.
+function formatSheetDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 
@@ -565,13 +576,15 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
 
       let pickedPrefix = candidates[0] || "";
       let paths: string[] = [];
+      const dates: Record<string, string> = {};
 
       for (const candidate of candidates) {
         try {
           const got = await fetchKnowledgePaths(supabase, candidate);
-          if (got.length > 0) {
+          if (got.paths.length > 0) {
             pickedPrefix = candidate;
-            paths = got;
+            paths = got.paths;
+            Object.assign(dates, got.dates);
             break;
           }
         } catch (e) {
@@ -584,7 +597,9 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       // A second folder this box also lists (one website page = two old boxes).
       for (const folder of mergedFoldersForProduct((p as ProductRow).name)) {
         try {
-          paths = [...paths, ...(await fetchKnowledgePaths(supabase, folder))];
+          const got = await fetchKnowledgePaths(supabase, folder);
+          paths = [...paths, ...got.paths];
+          Object.assign(dates, got.dates);
         } catch (e) {
           console.warn("knowledge-list failed for merged folder:", folder, e);
         }
@@ -603,6 +618,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
         path,
         visibility: visibilityFromPath(path),
         created_at: new Date().toISOString(),
+        updated_at: dates[path] ?? null,
       }));
 
       // Each solution surfaces only its own spec — an admin uploads it via
@@ -637,7 +653,12 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
   const assets = useMemo(() => {
     const byPath = new Map<string, AssetRow>();
     for (const s of storageAssets) byPath.set(s.path, s);
-    for (const d of dbAssets) byPath.set(d.path, d);
+    // A DB row keeps the file's storage date; one with no file falls back to
+    // when the row was created.
+    for (const d of dbAssets) {
+      const fromStorage = byPath.get(d.path)?.updated_at;
+      byPath.set(d.path, { ...d, updated_at: fromStorage ?? d.created_at });
+    }
     return Array.from(byPath.values());
   }, [storageAssets, dbAssets]);
 
@@ -1530,6 +1551,11 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                                 {t("internal")}
                               </span>
                             ) : null}
+                            {isAdmin && formatSheetDate(a.updated_at) && (
+                              <div className="mt-0.5 text-[10px] text-black/45">
+                                Updated {formatSheetDate(a.updated_at)}
+                              </div>
+                            )}
                             <div className="mt-2 flex gap-1.5">
                               <button
                                 type="button"
@@ -1594,6 +1620,11 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                                 <div className="mt-1 text-[12px] text-[#76777B] truncate">
                                   {typeFromPath(a.path)} • {a.path}
                                 </div>
+                                {isAdmin && formatSheetDate(a.updated_at) && (
+                                  <div className="mt-0.5 text-[12px] text-[#76777B]">
+                                    Updated {formatSheetDate(a.updated_at)}
+                                  </div>
+                                )}
                               </div>
                               <div className="flex w-full gap-2 sm:w-auto sm:justify-end">
                                 <button
