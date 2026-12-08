@@ -58,7 +58,8 @@ import {
 // order is for — a customer (small, from stock, capped at CUSTOMER_SAMPLE_CAP)
 // or an OEM / manufacturing partner (large, printed custom). Either way each
 // sample can go as a fully built box, the anchor with its overlay, or just the
-// anchor.
+// anchor. A customer order opens on the boxes already built; every other anchor,
+// and loose anchors, are one step further in.
 //
 // One cart can place up to three things at checkout, because they are three
 // different jobs downstream: an OEM order (printed to order), a customer order
@@ -179,6 +180,9 @@ export default function MarketingStore({
   // Outside reps only ever place customer orders, so they're never asked.
   const [boxMode, setBoxMode] = useState<MarketingOrderType | null>(canOrderOem ? null : "customer");
   const [modePrompt, setModePrompt] = useState(false);
+  // Customer samples: the boxes ready to ship, or every anchor (loose, with an
+  // overlay, or a box we'd have to build).
+  const [sampleView, setSampleView] = useState<"ready" | "all">("ready");
   // Per-card choices before "Add to cart".
   const [draftBuild, setDraftBuild] = useState<Record<string, SampleBuild>>({});
   const [draftQty, setDraftQty] = useState<Record<string, number>>({});
@@ -396,6 +400,7 @@ export default function MarketingStore({
     setSection(s);
     setSearch("");
     setCapNotice(false);
+    setSampleView("ready");
     if (s === "samples" && !boxMode) setModePrompt(true);
   }
 
@@ -418,13 +423,17 @@ export default function MarketingStore({
 
   const linesLostOnSwitch = boxMode === "oem" ? oemLines.length : boxMode === "customer" ? sampleLines.length : 0;
 
+  // Customer samples are shopped in two steps; OEM ones are all made to order.
+  const customerShop = section === "samples" && boxMode === "customer";
+  const readyOnly = customerShop && sampleView === "ready";
+
   // ── Catalog for the open section ──────────────────────────────────────────
   const visibleItems = useMemo(() => {
     if (!section) return [];
     const q = search.trim().toLowerCase();
     let list = inventory.filter((it) => {
       if (it.box_of) return false;
-      if (section === "samples") return isSampleAnchor(it);
+      if (section === "samples") return isSampleAnchor(it) && (!readyOnly || (boxInfo.get(it.id)?.ready ?? 0) > 0);
       if (section === "tradeshow") return it.category === TRADESHOW_CATEGORY;
       if (section === "potm") {
         return !!it.product_of_month && it.category !== TRADESHOW_CATEGORY && !it.packaging_role;
@@ -433,7 +442,27 @@ export default function MarketingStore({
     });
     if (q) list = list.filter((it) => it.name.toLowerCase().includes(q));
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
-  }, [inventory, section, search]);
+  }, [inventory, section, search, readyOnly, boxInfo]);
+
+  function showSamples(v: "ready" | "all") {
+    setSampleView(v);
+    setCapNotice(false);
+    // Each step starts with its own choices: whole boxes, or loose anchors.
+    setDraftBuild({});
+    setDraftQty({});
+  }
+
+  // The builds a sample's card offers. The ready step sells finished boxes; the
+  // second step leads with loose anchors, and offers a box only for an anchor
+  // that has none ready.
+  function cardBuilds(it: InvItem, mode: MarketingOrderType): SampleBuild[] {
+    const all = buildsFor(it, mode);
+    if (!customerShop) return all;
+    if (readyOnly) return ["full"];
+    const loose = all.filter((b) => b !== "full");
+    const unbuilt = all.includes("full") && (boxInfo.get(it.id)?.ready ?? 0) <= 0;
+    return unbuilt ? [...loose, "full"] : loose;
+  }
 
   // ── Upload artwork straight to storage ────────────────────────────────────
   async function addFiles(list: FileList | null) {
@@ -718,9 +747,8 @@ export default function MarketingStore({
     const loan = section === "tradeshow";
     const mode = sample ? boxMode : null;
     const oem = mode === "oem";
-    const builds = sample && mode ? buildsFor(it, mode) : [];
+    const builds = sample && mode ? cardBuilds(it, mode) : [];
     const build = builds.length ? (builds.includes(draftBuild[it.id]) ? draftBuild[it.id] : builds[0]) : null;
-    const qty = draftQty[it.id] ?? 1;
     const have = inCart(it.id);
     const sizes = loan || oem ? [] : itemSizes(it);
     const size = sizes.length ? findSize(sizes, draftSize[it.id])?.label ?? null : null;
@@ -728,6 +756,16 @@ export default function MarketingStore({
     const avail = sizes.length ? (size ? onHand(it, null, size) : it.quantity_available) : onHand(it, build);
     const box = boxInfo.get(it.id);
     const outOfStockLoan = loan && it.quantity_available <= 0;
+    // Ready boxes sell down to what's on the shelf, less what's in the cart.
+    const readyLeft = readyOnly
+      ? Math.max(
+          0,
+          (box?.ready ?? 0) -
+            stockLines.filter((l) => l.item_id === it.id && l.build === "full").reduce((n, l) => n + l.quantity, 0)
+        )
+      : null;
+    const qtyMax = loan ? Math.max(1, it.quantity_available) : readyLeft !== null ? Math.max(1, readyLeft) : MAX_QTY;
+    const qty = Math.min(draftQty[it.id] ?? 1, qtyMax);
     const added = flashKey === it.id;
     const limit = orderLimitFor(it);
 
@@ -762,6 +800,8 @@ export default function MarketingStore({
                   ? outOfStockLoan
                     ? "All checked out"
                     : `${it.quantity_available} available to borrow`
+                  : readyOnly && box
+                    ? `${box.ready} ${box.ready === 1 ? "box" : "boxes"} ready to ship`
                   : box && build === "full"
                     ? `${box.ready} built · ${box.loose} loose`
                     : sizes.length && size
@@ -841,7 +881,7 @@ export default function MarketingStore({
                   Over {limit} per order — marketing approves it before it ships.
                 </p>
               )}
-              {!oem && !loan && !needsSize && qty > avail && (
+              {!oem && !loan && !readyOnly && !needsSize && qty > avail && (
                 <p className="text-[12px] font-medium text-amber-600">
                   {avail > 0 ? `Only ${avail} on hand — the rest are made to order.` : "None on hand — made to order."}
                 </p>
@@ -851,13 +891,13 @@ export default function MarketingStore({
                   value={qty}
                   label={it.name}
                   min={1}
-                  max={loan ? Math.max(1, it.quantity_available) : MAX_QTY}
+                  max={qtyMax}
                   onChange={(n) => setDraftQty((prev) => ({ ...prev, [it.id]: Math.max(1, clampQty(n)) }))}
                 />
                 <Pill
                   size="sm"
                   variant={oem ? "violet" : "filled"}
-                  disabled={outOfStockLoan || needsSize}
+                  disabled={outOfStockLoan || needsSize || readyLeft === 0}
                   onClick={() => addToCart(it, oem ? "oem" : loan ? "loan" : "stock", build, qty, size)}
                   className="min-w-[4.25rem]"
                 >
@@ -1123,8 +1163,10 @@ export default function MarketingStore({
               </>
             }
             hint={
-              section === "samples" && boxMode === "customer"
-                ? `Up to ${CUSTOMER_SAMPLE_CAP} samples per customer order, shipped from stock.`
+              readyOnly
+                ? `Boxes built and ready to ship. Up to ${CUSTOMER_SAMPLE_CAP} samples per customer order.`
+                : customerShop
+                  ? `Loose anchors with or without an overlay, and anchors with no box ready. Up to ${CUSTOMER_SAMPLE_CAP} samples per customer order.`
                 : section === "samples" && boxMode === "oem"
                   ? "Everything is printed for the partner and the anchors are printed separately. Partner details and artwork come at checkout."
                   : section === "tradeshow"
@@ -1169,6 +1211,13 @@ export default function MarketingStore({
             </div>
           )}
 
+          {customerShop && !readyOnly && (
+            <Pill variant="plain" size="sm" onClick={() => showSamples("ready")} className="mt-3 !px-0">
+              <Icon name="chevronLeft" className="h-4 w-4" strokeWidth={2.4} />
+              Available boxes
+            </Pill>
+          )}
+
           <div className="mt-4">
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="h-10 px-3.5" />
           </div>
@@ -1184,7 +1233,11 @@ export default function MarketingStore({
               <div className="col-span-full py-6 text-center text-[14px] text-[var(--anchor-gray)]">Loading…</div>
             ) : visibleItems.length === 0 && !(section === "samples" && boxMode === "oem") ? (
               <div className="col-span-full py-10 text-center text-[14px] text-[var(--anchor-gray)]">
-                {search.trim()
+                {readyOnly
+                  ? search.trim()
+                    ? `No ready boxes match “${search.trim()}”.`
+                    : "No boxes are ready right now."
+                  : search.trim()
                   ? `No results for “${search.trim()}”.`
                   : section === "potm"
                     ? "Nothing is featured as Product of the Month yet."
@@ -1207,6 +1260,22 @@ export default function MarketingStore({
               </button>
             )}
           </div>
+
+          {readyOnly && !invLoading && !invError && (
+            <button
+              type="button"
+              onClick={() => showSamples("all")}
+              className="mt-6 flex w-full items-center justify-between gap-4 rounded-[18px] bg-[var(--mo-thin)] p-4 text-left transition hover:bg-[var(--mo-fill)]"
+            >
+              <span>
+                <span className="block text-[15px] font-semibold text-black">Don&apos;t see your anchor, or want it loose?</span>
+                <span className="mt-0.5 block text-[13px] text-[var(--anchor-gray)]">
+                  Choose any anchor, with a plastic overlay or on its own.
+                </span>
+              </span>
+              <Icon name="chevronDown" className="h-5 w-5 shrink-0 -rotate-90 text-[var(--anchor-green)]" strokeWidth={2.2} />
+            </button>
+          )}
         </Surface>
       )}
     </div>

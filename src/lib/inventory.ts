@@ -526,6 +526,12 @@ export function resolvePackaging(item: PackagingChoiceItem, requested: unknown):
   return "none";
 }
 
+// Whether a boxed sample, as trimmed, is still its own anchor in its box — the
+// only thing a finished box may be used for.
+export function shipsAsBox(parts: readonly BoxPart[], removed: ReadonlySet<string>): boolean {
+  return !parts.some((p) => (p.kind === "anchor" || p.role === "pizza_box") && removed.has(p.item_id));
+}
+
 // Everything an order pulls from stock, per item id: each picked item, a
 // paired overlay off that sample's series, and the whole contents of every
 // pizza box. Recorded on the order so fulfillment pre-fills it instead of the
@@ -564,16 +570,17 @@ export function orderStockPlan(
           kept,
           items.map((i) => ({ id: i.id, quantity_available: i.quantity_available ?? 0 }))
         ).count >= qty;
-      if (ready && (removed.size === 0 || !looseCovers)) {
-        // Send assembled boxes — they're their own stock. A trimmed-down sample
-        // opens one only when the loose parts it keeps can't cover it: the box
-        // comes off whole, and what was taken out goes back on the shelf (a
-        // negative line).
+      if (ready && shipsAsBox(parts, removed) && (removed.size === 0 || !looseCovers)) {
+        // Send assembled boxes — they're their own stock. A box going out with
+        // something left out of it (a brochure, say) opens one only when the
+        // loose parts can't cover it: the box comes off whole, and what was
+        // taken out goes back on the shelf (a negative line). A loose or swapped
+        // anchor never opens one: anchors aren't taken out of finished boxes.
         add(ready.id, qty);
         for (const p of parts) if (removed.has(p.item_id)) add(p.item_id, -p.per_box * qty);
       } else {
-        // Nothing assembled to open, or the loose parts cover a trimmed-down
-        // sample: build it from the loose parts that are kept.
+        // A loose anchor, nothing assembled, or the loose parts cover it: use
+        // the loose parts that are kept.
         for (const p of kept) add(p.item_id, p.per_box * qty);
       }
       // The anchor that went in instead. A custom anchor isn't stock, so it

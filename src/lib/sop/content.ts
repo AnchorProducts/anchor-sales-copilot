@@ -898,6 +898,7 @@ export const SOP_SECTIONS: SopSection[] = [
         steps: [
           "Open **Shop** and pick a tile.",
           "For samples, choose who it's for: **Customer order** (up to 10 samples, from stock) or **OEM order** (custom printed, for a partner or a big order).",
+          "A customer order shows the boxes that are ready first. For another anchor, or a loose anchor with or without an overlay, tap **Don't see your anchor, or want it loose?** below them.",
           "Pick the build (**Full box / Overlay / Anchor**) and quantity → **Add**.",
           "**Check Out**. OEM orders ask for the partner and artwork; tradeshow loans ask for the event and return date.",
           "Fill the shipping details and **Needed by** → **Place Order**.",

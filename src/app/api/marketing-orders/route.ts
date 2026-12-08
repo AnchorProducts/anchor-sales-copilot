@@ -41,6 +41,7 @@ import {
   takeFromSizes,
   orderLimitFor,
   orderStockPlan,
+  shipsAsBox,
   overlayUnits,
   resolvePackaging,
   type OrderPackaging,
@@ -1174,12 +1175,15 @@ export async function POST(req: Request) {
           // Asking for more than we have on the shelf doesn't reject the order —
           // it's a normal thing to want. Note the shortfall on the line so the
           // team sees at a glance that it can't be filled from stock alone. A
-          // boxed anchor's stock is its assembled boxes plus any loose anchors.
+          // boxed anchor's stock is its assembled boxes plus any loose anchors;
+          // a loose one's is only the loose anchors — finished boxes stay shut.
           let line = `${p.quantity} × ${row.name}`;
           if (boxed) {
             line += ` — ${describeBoxChoice(parts, remove, swapName)}`;
-            const onHand = (findReadyBox(catalog, row.id)?.quantity_available ?? 0) + (row.quantity_available || 0);
-            if (p.quantity > onHand) line += ` (only ${onHand} in stock)`;
+            const ready = shipsAsBox(parts, new Set(remove)) ? findReadyBox(catalog, row.id)?.quantity_available ?? 0 : 0;
+            const onHand = ready + (row.quantity_available || 0);
+            // A swapped-out anchor isn't sent, so its count doesn't matter.
+            if (!remove.includes(row.id) && p.quantity > onHand) line += ` (only ${onHand} in stock)`;
             if (swapItem && p.quantity > (swapItem.quantity_available || 0)) {
               line += ` (only ${swapItem.quantity_available || 0} ${swapItem.name} in stock)`;
             }
