@@ -529,7 +529,13 @@ export function resolvePackaging(item: PackagingChoiceItem, requested: unknown):
 // Whether a boxed sample, as trimmed, is still its own anchor in its box — the
 // only thing a finished box may be used for.
 export function shipsAsBox(parts: readonly BoxPart[], removed: ReadonlySet<string>): boolean {
-  return !parts.some((p) => (p.kind === "anchor" || p.role === "pizza_box") && removed.has(p.item_id));
+  return !parts.some((p) => isFixedBoxPart(p) && removed.has(p.item_id));
+}
+
+// The parts of a finished box that can't be pulled out of it: its anchor, and
+// the box itself — without which the anchor would be loose.
+export function isFixedBoxPart(p: Pick<BoxPart, "kind" | "role">): boolean {
+  return p.kind === "anchor" || p.role === "pizza_box";
 }
 
 // Everything an order pulls from stock, per item id: each picked item, a

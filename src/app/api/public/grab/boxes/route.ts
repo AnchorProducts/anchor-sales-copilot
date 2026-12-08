@@ -8,15 +8,13 @@
 // what they pulled back out of them.
 //
 //   GET  /api/public/grab/boxes?token=<t>
-//     → { boxes: [{ id, name, kit, kit_label, image_url, ready, parts: [BoxPart] }],
-//         anchors: [{ id, name, loose }] }
-//        every box type, how many are assembled and ready, and what one holds;
-//        plus the loose anchors that can go in a box in place of its own.
+//     → { boxes: [{ id, name, kit, kit_label, image_url, ready, parts: [BoxPart] }] }
+//        every box type, how many are assembled and ready, and what one holds.
 //
 //   POST /api/public/grab/boxes
 //        { token, name, email, boxes: [{ item_id, count }], take: { [item_id]: n },
-//          swaps?: [{ item_id, custom, count }], website? }
-//     → { ok, boxes, lines: [{ item_id, item_name, packed, quantity, removed, remaining, short, swapped_in }], failed }
+//          website? }
+//     → { ok, boxes, lines: [{ item_id, item_name, packed, quantity, removed, remaining, short }], failed }
 //
 // An assembled box is its own stock (see "Assembled boxes" in lib/inventory):
 // its contents came off the loose counts when it was built. So a scanned box
@@ -34,9 +32,8 @@
 // its own pickup line pointing back at it — boxes and loose parts alike — so
 // the Return tab can put a whole box, or a single brochure, back.
 //
-// An anchor pulled out of a box can be replaced: `swaps` names a loose anchor
-// (taken off its count like any pickup) or a custom one described in words
-// (not stock — it's only recorded). They can't outnumber the anchors pulled out.
+// Anchors stay in their boxes: a pass that pulls out an anchor, or the box
+// around it, is refused. Inserts, overlays and printables can be left behind.
 
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -54,7 +51,7 @@ import {
   boxTotals,
   findReadyBox,
   isBoxType,
-  isSwapAnchor,
+  isFixedBoxPart,
   packagingKitLabel,
   readyBoxName,
   type BoxPart,
@@ -65,7 +62,6 @@ export const dynamic = "force-dynamic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_BOXES_PER_TYPE = 500; // sanity ceiling, not a business rule
-const MAX_CUSTOM_LEN = 200;
 
 // Best-effort, per-instance rate limit — the same soft guard as the aisle
 // endpoints; the token is the real gate.
@@ -103,7 +99,7 @@ type BoxType = {
 
 // Every box type, what one box holds, and its ready-box item — built by
 // boxParts from the whole catalog, the same way every other page builds a box.
-async function loadBoxTypes(): Promise<{ types: BoxType[]; hasBoxOf: boolean; anchors: BoxCatalogItem[] }> {
+async function loadBoxTypes(): Promise<{ types: BoxType[]; hasBoxOf: boolean }> {
   const { catalog, extras, hasBoxOf } = await loadBoxCatalog();
   const types = catalog
     .filter(isBoxType)
@@ -116,8 +112,7 @@ async function loadBoxTypes(): Promise<{ types: BoxType[]; hasBoxOf: boolean; an
       parts: boxParts(row, catalog, extras),
       readyBox: findReadyBox(catalog, row.id),
     }));
-  const anchors = catalog.filter((row) => isSwapAnchor(row, "")).sort((a, b) => a.name.localeCompare(b.name));
-  return { types, hasBoxOf, anchors };
+  return { types, hasBoxOf };
 }
 
 // GET — the box types a label can name, and what's in each.
@@ -127,7 +122,7 @@ export async function GET(req: Request) {
     if (!token || !(await tokenOk(token))) {
       return NextResponse.json({ error: "This pickup link is invalid or disabled." }, { status: 404 });
     }
-    const { types, anchors } = await loadBoxTypes();
+    const { types } = await loadBoxTypes();
     const boxes = await Promise.all(
       types.map(async (t) => ({
         id: t.id,
@@ -139,10 +134,7 @@ export async function GET(req: Request) {
         parts: t.parts,
       }))
     );
-    return NextResponse.json({
-      boxes,
-      anchors: anchors.map((a) => ({ id: a.id, name: a.name, loose: a.quantity_available })),
-    });
+    return NextResponse.json({ boxes });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "Failed to load pizza boxes." }, { status: 500 });
   }
@@ -158,7 +150,6 @@ type ResultLine = {
   removed: number;
   remaining: number;
   short: number;
-  swapped_in: number;
 };
 
 // POST — take the scanned boxes, and put back whatever was pulled out of them.
@@ -184,7 +175,7 @@ export async function POST(req: Request) {
     if (!name) return NextResponse.json({ error: "Enter your name." }, { status: 400 });
     if (!EMAIL_RE.test(email)) return NextResponse.json({ error: "Enter a valid email." }, { status: 400 });
 
-    const { types, hasBoxOf, anchors } = await loadBoxTypes();
+    const { types, hasBoxOf } = await loadBoxTypes();
     const typeById = new Map(types.map((t) => [t.id, t]));
 
     // Merge duplicate lines; drop anything that isn't a box type (anymore).
@@ -211,37 +202,14 @@ export async function POST(req: Request) {
     };
     const allParts = boxTotals(scanned.map((b) => ({ count: b.count, parts: b.parts })));
 
-    // Anchors put in place of the ones pulled out, merged per anchor (or per
-    // custom description). Checked before anything moves.
-    const anchorById = new Map(anchors.map((a) => [a.id, a]));
-    const swapCounts = new Map<string, { item: BoxCatalogItem | null; custom: string; count: number }>();
-    for (const r of Array.isArray(body.swaps) ? (body.swaps as unknown[]) : []) {
-      const o = (r || {}) as Record<string, unknown>;
-      const n = Math.floor(Number(o.count));
-      if (!Number.isFinite(n) || n <= 0) continue;
-      const id = clean(o.item_id);
-      const custom = clean(o.custom).slice(0, MAX_CUSTOM_LEN);
-      const item = id ? anchorById.get(id) || null : null;
-      if (id && !item) {
-        return NextResponse.json({ error: "One of the anchors swapped in isn't in inventory anymore." }, { status: 400 });
-      }
-      if (!item && !custom) {
-        return NextResponse.json({ error: "Describe the custom anchor that went in the box." }, { status: 400 });
-      }
-      const key = item ? item.id : `custom:${custom.toLowerCase()}`;
-      const prev = swapCounts.get(key);
-      swapCounts.set(key, { item, custom, count: (prev?.count || 0) + n });
-    }
-    const anchorsOut = allParts
-      .filter((l) => l.kind === "anchor")
-      .reduce((n, l) => n + (l.packed - keptOf(l)), 0);
-    const swapTotal = [...swapCounts.values()].reduce((n, s) => n + s.count, 0);
-    if (swapTotal > anchorsOut) {
+    // Anchors stay in their boxes. Checked before anything moves; a page opened
+    // before this rule can still ask, so it's told rather than half-honoured.
+    const swapping = Array.isArray(body.swaps) && body.swaps.length > 0;
+    if (swapping || allParts.some((l) => isFixedBoxPart(l) && keptOf(l) < l.packed)) {
       return NextResponse.json(
         {
-          error: anchorsOut
-            ? `Only ${anchorsOut} anchor${anchorsOut === 1 ? " was" : "s were"} pulled out, so only ${anchorsOut} can go in instead.`
-            : "Pull an anchor out of the boxes before swapping another one in.",
+          error:
+            "Anchors can't be taken out of finished pizza boxes. Put them back, then reload this page and scan the whole boxes again.",
         },
         { status: 400 }
       );
@@ -292,7 +260,6 @@ export async function POST(req: Request) {
             removed: 0,
             remaining: 0,
             short: b.count,
-            swapped_in: 0,
           });
         }
         continue;
@@ -312,7 +279,6 @@ export async function POST(req: Request) {
         removed: 0,
         remaining: moved.available,
         short: moved.short,
-        swapped_in: 0,
       });
     }
 
@@ -354,43 +320,8 @@ export async function POST(req: Request) {
           removed,
           remaining,
           short,
-          swapped_in: 0,
         });
       }
-    }
-
-    // 3. Anchors that went in instead. A loose one comes off its count like
-    //    any pickup; a custom one isn't stock and is only recorded.
-    for (const sw of swapCounts.values()) {
-      if (!sw.item) {
-        lines.push({
-          item_id: "",
-          item_name: `${sw.custom} (custom anchor)`,
-          packed: 0,
-          quantity: 0,
-          removed: 0,
-          remaining: 0,
-          short: 0,
-          swapped_in: sw.count,
-        });
-        continue;
-      }
-      const moved = await shiftStock(sw.item.id, -sw.count);
-      if (!moved.ok) {
-        failed.push({ item_id: sw.item.id, item_name: sw.item.name, quantity: sw.count, error: moved.error });
-        continue;
-      }
-      await logPickup(sw.item.id, sw.item.name, sw.count);
-      lines.push({
-        item_id: sw.item.id,
-        item_name: sw.item.name,
-        packed: 0,
-        quantity: sw.count,
-        removed: 0,
-        remaining: moved.available,
-        short: moved.short,
-        swapped_in: sw.count,
-      });
     }
 
     const tookSomething = lines.some((l) => l.quantity > 0);
@@ -406,7 +337,6 @@ export async function POST(req: Request) {
               quantity: l.quantity,
               removed: l.removed,
               short: l.short,
-              swapped_in: l.swapped_in,
             })),
           })
           .eq("id", scanId);
@@ -427,7 +357,6 @@ export async function POST(req: Request) {
           removed: l.removed,
           remaining: l.remaining,
           short: l.short,
-          swapped_in: l.swapped_in,
         })),
       });
     } else if (failed.length) {
