@@ -24,8 +24,10 @@ import {
   orderLimitFor,
   TRADESHOW_CATEGORY,
   type BoxPart,
+  type ItemPhoto,
   type ItemSize,
 } from "@/lib/inventory";
+import ItemPhotoCarousel from "./ItemPhotoCarousel";
 import type { BoxExtra } from "@/lib/settings/pizzaBoxExtras";
 import {
   OEM_ARTWORK_MAX_BYTES,
@@ -72,6 +74,8 @@ type InvItem = {
   category: string | null;
   quantity_available: number;
   image_url?: string | null;
+  image_path?: string | null;
+  photos?: ItemPhoto[];
   plastic_overlay?: boolean;
   pizza_box?: boolean;
   box_of?: string | null;
@@ -730,6 +734,17 @@ export default function MarketingStore({
             <Icon name={icon} className="h-5 w-5" />
           )}
         </div>
+      );
+    }
+    if (it?.image_url && (it.photos?.length ?? 0) > 1) {
+      return (
+        <ItemPhotoCarousel
+          itemId={it.id}
+          name={it.name}
+          coverUrl={it.image_url}
+          coverPath={it.image_path}
+          photos={it.photos!}
+        />
       );
     }
     return it?.image_url ? (
