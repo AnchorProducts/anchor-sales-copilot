@@ -14,7 +14,7 @@ export const ROOF_BRANDS: string[] = [
   "GAF",
   "IB",
   "Versico",
-  "Firestone",
+  "Elevate",
   "Johns Manville",
   "Sika Sarnafil",
   "Flex",
