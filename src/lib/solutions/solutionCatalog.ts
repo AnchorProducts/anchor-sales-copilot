@@ -16,8 +16,9 @@ export type CatalogSolution = {
   key: string;
   label: string;
   category: SolutionCategoryKey;
-  // Optional heading inside the category (e.g. "Electrical Boxes"); items
-  // sharing one render together under it, in first-seen catalog order.
+  // Product of the Month family (Wall & Box Frames, Pipe & Conduit Supports,
+  // H-Frames). Only the Product of the Month picker uses it: the library lists
+  // a category flat, in the website's order, with no sub-headings.
   subgroup?: string;
   comingSoon?: boolean;
 
@@ -47,7 +48,7 @@ export type SolutionCategory = {
 // differs from the label (the website renamed some rows, not others).
 // `legacyFolder` is the folder the website reads for that page.
 export const SOLUTION_CATEGORIES: SolutionCategory[] = [
-  { key: "solar", label: "Solar Solutions" },
+  { key: "solar", label: "Rooftop Solar" },
   { key: "snow", label: "Snow Retention" },
   { key: "mep", label: "Mechanical, Electrical & Plumbing" },
   { key: "safety", label: "Safety, Access & Egress" },
@@ -56,34 +57,30 @@ export const SOLUTION_CATEGORIES: SolutionCategory[] = [
 ];
 
 export const SOLUTION_CATALOG: CatalogSolution[] = [
-  // Solar Solutions
+  // Rooftop Solar
   { key: "solar", label: "Solar Securement", category: "solar", comingSoon: true, legacyFolder: "solutions/rooftop-solar" },
 
   // Snow Retention
   { key: "snow", label: "Snow Retention", category: "snow", legacyName: "2 Pipe Snow Retention", legacyFolder: "solutions/snow-retention-system" },
 
-  // Mechanical, Electrical & Plumbing
-  // Electrical Boxes
-  { key: "large-electrical-box-frame", label: "Large Electrical Box Frame", category: "mep", subgroup: "Electrical Boxes", legacyName: "Large Electrical Box Frame - w/ 3000 Series U-Anchor", legacyFolder: "solutions/large-electrical-box-frame-w-3000-series-u-anchor" },
-  { key: "medium-electrical-box-frame", label: "Medium Electrical Box Frame", category: "mep", subgroup: "Electrical Boxes", legacyName: "Medium Electrical Box Frame - w/ 3000 Series U-Anchor", legacyFolder: "solutions/medium-electrical-box-frame-w-3000-series-u-anchor" },
-  { key: "small-electrical-box-frame", label: "Small Electrical Box Frame", category: "mep", subgroup: "Electrical Boxes", legacyName: "Small Electrical Box Frame - w/ 3000 Series U-Anchor", legacyFolder: "solutions/small-electrical-box-frame-w-3000-series-u-anchor" },
-  { key: "wall-electrical-box", label: "Wall Mounted Electrical Box", category: "mep", subgroup: "Electrical Boxes", legacyName: "Wall Mounted Box", legacyFolder: "solutions/wall-box" },
-  // H-Frames
+  // Mechanical, Electrical & Plumbing — the website's order. Pipe Support
+  // Securement is one page there; its five tackle boxes sit where it does.
   { key: "roof-mounted-h-frame", label: "Roof Mounted H-Frame", category: "mep", subgroup: "H-Frames", legacyFolder: "solutions/pipe-frame/attached" },
-  { key: "existing-h-frame", label: "Existing H-Frame", category: "mep", subgroup: "H-Frames", legacyFolder: "solutions/pipe-frame/exisiting" },
+  { key: "existing-mechanical-tie-down", label: "Existing Mechanical Tie Down", category: "mep", legacyName: "Existing Mechanical Tie-Down", legacyFolder: "solutions/existing-mechanical-tie-down" },
   { key: "duct-frame", label: "Duct Frame", category: "mep", subgroup: "H-Frames", legacyFolder: "solutions/duct-securement" },
-  // Pipe Supports
-  { key: "pss-0300-12in-base", label: "PSS 0300 - Pipe Securement - 12\" Base", category: "mep", subgroup: "Pipe Supports", legacyFolder: "solutions/pss-0300-pipe-securement-12-base" },
-  { key: "pss-0305-6in-base", label: "PSS 0305 - Pipe Securement - 6\" Base", category: "mep", subgroup: "Pipe Supports", legacyFolder: "solutions/pss-0305-pipe-securement-6-base" },
-  { key: "pss-0310-strut-assembly", label: "PSS 0310 - Pipe Support Securement - Strut Assembly", category: "mep", subgroup: "Pipe Supports", legacyFolder: "solutions/pss-0310-pipe-support-securement-strut-assembly" },
-  { key: "pss-0320-roller-assembly", label: "PSS 0320 - Pipe Support Securement - Roller Assembly", category: "mep", subgroup: "Pipe Supports", legacyFolder: "solutions/pss-0320-pipe-support-securement-roller-assembly" },
-  { key: "pipe-securement-utility-corridor", label: "Pipe Securement - Utility Corridor", category: "mep", subgroup: "Pipe Supports", legacyFolder: "solutions/pipe-securement-utility-corridor" },
-  // Towers & Stacks
-  { key: "roof-tower-stack", label: "Roof Mounted Tower/Stack Securement", category: "mep", subgroup: "Towers & Stacks", legacyName: "Tower/Stack Securement - 2000 Series U-Anchor", legacyFolder: "solutions/elevated-stack/Tower" },
-  { key: "wall-tower-stack", label: "Wall Mounted Tower/Stack Securement", category: "mep", subgroup: "Towers & Stacks", legacyName: "Wall-Mounted Elevated Stack Securement", legacyFolder: "solutions/elevated-stack/wall-stack" },
-  // Mechanical Supports & Tie Downs
-  { key: "mechanical-support", label: "Mechanical Support", category: "mep", subgroup: "Mechanical Supports & Tie Downs", legacyName: "Mechanical Support - U-Anchor", legacyFolder: "solutions/mechanical-support-u-anchor" },
-  { key: "existing-mechanical-tie-down", label: "Existing Mechanical Tie Down", category: "mep", subgroup: "Mechanical Supports & Tie Downs", legacyName: "Existing Mechanical Tie-Down", legacyFolder: "solutions/existing-mechanical-tie-down" },
+  { key: "large-electrical-box-frame", label: "Large Electrical Box Frame", category: "mep", subgroup: "Wall & Box Frames", legacyName: "Large Electrical Box Frame - w/ 3000 Series U-Anchor", legacyFolder: "solutions/large-electrical-box-frame-w-3000-series-u-anchor" },
+  { key: "medium-electrical-box-frame", label: "Medium Electrical Box Frame", category: "mep", subgroup: "Wall & Box Frames", legacyName: "Medium Electrical Box Frame - w/ 3000 Series U-Anchor", legacyFolder: "solutions/medium-electrical-box-frame-w-3000-series-u-anchor" },
+  { key: "pss-0320-roller-assembly", label: "PSS 0320 - Pipe Support Securement - Roller Assembly", category: "mep", subgroup: "Pipe & Conduit Supports", legacyFolder: "solutions/pss-0320-pipe-support-securement-roller-assembly" },
+  { key: "pss-0310-strut-assembly", label: "PSS 0310 - Pipe Support Securement - Strut Assembly", category: "mep", subgroup: "Pipe & Conduit Supports", legacyFolder: "solutions/pss-0310-pipe-support-securement-strut-assembly" },
+  { key: "pss-0305-6in-base", label: "PSS 0305 - Pipe Securement - 6\" Base", category: "mep", subgroup: "Pipe & Conduit Supports", legacyFolder: "solutions/pss-0305-pipe-securement-6-base" },
+  { key: "pss-0300-12in-base", label: "PSS 0300 - Pipe Securement - 12\" Base", category: "mep", subgroup: "Pipe & Conduit Supports", legacyFolder: "solutions/pss-0300-pipe-securement-12-base" },
+  { key: "pipe-securement-utility-corridor", label: "Pipe Securement - Utility Corridor", category: "mep", subgroup: "Pipe & Conduit Supports", legacyFolder: "solutions/pipe-securement-utility-corridor" },
+  { key: "small-electrical-box-frame", label: "Small Electrical Box Frame", category: "mep", subgroup: "Wall & Box Frames", legacyName: "Small Electrical Box Frame - w/ 3000 Series U-Anchor", legacyFolder: "solutions/small-electrical-box-frame-w-3000-series-u-anchor" },
+  { key: "wall-electrical-box", label: "Wall Mounted Electrical Box", category: "mep", subgroup: "Wall & Box Frames", legacyName: "Wall Mounted Box", legacyFolder: "solutions/wall-box" },
+  { key: "wall-tower-stack", label: "Wall Mounted Tower/Stack Securement", category: "mep", legacyName: "Wall-Mounted Elevated Stack Securement", legacyFolder: "solutions/elevated-stack/wall-stack" },
+  { key: "roof-tower-stack", label: "Elevated Tower Securement", category: "mep", legacyName: "Tower/Stack Securement - 2000 Series U-Anchor", legacyFolder: "solutions/elevated-stack/Tower" },
+  { key: "mechanical-support", label: "Mechanical Support", category: "mep", legacyName: "Mechanical Support - U-Anchor", legacyFolder: "solutions/mechanical-support-u-anchor" },
+  { key: "existing-h-frame", label: "Existing H-Frame", category: "mep", subgroup: "H-Frames", legacyFolder: "solutions/pipe-frame/exisiting" },
 
   // Safety, Access & Egress
   { key: "roof-mounted-guardrail", label: "Roof Mounted Guardrail", category: "safety", legacyFolder: "solutions/roof-guardrail" },
@@ -101,6 +98,28 @@ export const SOLUTION_CATALOG: CatalogSolution[] = [
   { key: "guy-wire-kit", label: "Guy Wire Kit", category: "accessories", legacyFolder: "solutions/guy-wire-kit" },
   { key: "lightning-securement", label: "Lightning Securement", category: "accessories", legacyFolder: "solutions/lightning" },
 ];
+
+// The Product of the Month families, in picker order (see `subgroup`).
+export const POTM_SUBGROUPS = ["Wall & Box Frames", "Pipe & Conduit Supports", "H-Frames"];
+
+// Names a saved Product of the Month setting may still hold from earlier
+// library layouts, mapped to the family that replaced them.
+const POTM_ALIASES: Record<string, string> = {
+  "electrical box frames": "Wall & Box Frames",
+  "electrical boxes": "Wall & Box Frames",
+  "box frames": "Wall & Box Frames",
+  "pipe supports": "Pipe & Conduit Supports",
+  "small pipe & conduit supports": "Pipe & Conduit Supports",
+  "large pipe & duct securements": "H-Frames",
+  "h-frame supports": "H-Frames",
+};
+
+/** The Product of the Month family a saved name means, if it means one. */
+export function potmSubgroupFor(name: string | null | undefined): string | undefined {
+  const n = String(name || "").trim().toLowerCase();
+  if (!n) return undefined;
+  return POTM_SUBGROUPS.find((g) => g.toLowerCase() === n) ?? POTM_ALIASES[n];
+}
 
 export function getCategoryLabel(key: SolutionCategoryKey): string {
   return SOLUTION_CATEGORIES.find((c) => c.key === key)?.label ?? key;

@@ -8,6 +8,7 @@ import { supabaseBrowser } from "@/lib/supabase/browser";
 import { authedFetch } from "@/lib/supabase/sessionSync";
 import { trackEvent } from "@/lib/analytics/track";
 import { PRODUCT_OF_MONTH_KEY, parseProductOfMonth } from "@/lib/settings/productOfMonth";
+import { potmSubgroupFor } from "@/lib/solutions/solutionCatalog";
 import { CUSTOMER_SAMPLE_CAP, isSampleAnchor } from "@/lib/marketingOrders";
 import {
   boxChoiceIsEmpty,
@@ -268,7 +269,9 @@ export default function MarketingStore({
       const { data } = await supabase.from("app_settings").select("value").eq("key", PRODUCT_OF_MONTH_KEY).maybeSingle();
       const setting = parseProductOfMonth((data as { value?: unknown } | null)?.value);
       if (!alive || !setting) return;
-      if (setting.kind === "group") return setPotmLabel(setting.subgroup || setting.group);
+      if (setting.kind === "group") {
+        return setPotmLabel(potmSubgroupFor(setting.subgroup ?? setting.group) ?? setting.subgroup ?? setting.group);
+      }
       const { data: prod } = await supabase.from("products").select("name").eq("id", setting.productId).maybeSingle();
       if (alive) setPotmLabel((prod as { name?: string } | null)?.name || null);
     })();
