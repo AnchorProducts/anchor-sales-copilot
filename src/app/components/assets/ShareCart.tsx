@@ -13,6 +13,7 @@
  * waiting on the network. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialogBody, useDialogEscape } from "@/app/components/ui/useDialogBody";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { niceFileName } from "@/lib/library/docNames";
 import {
@@ -117,6 +118,11 @@ export function ShareDialog({
     [title, items],
   );
   const current = link && link.key === key ? link.url : null;
+
+  // Hides the bottom menu (and other floating chrome) and stops the page
+  // scrolling while the dialog is up — the menu covered its last links.
+  useDialogBody(true);
+  useDialogEscape(true, onClose);
 
   useEffect(() => {
     if (cartMode) writeCartTitle(title);
@@ -360,6 +366,7 @@ export function ShareCartButton() {
         <button
           type="button"
           onClick={() => setOpen(true)}
+          data-floating-chrome
           className="fixed bottom-24 right-20 z-[85] inline-flex h-12 items-center gap-2 rounded-full bg-[#047835] px-4 text-sm font-semibold text-white shadow-[0_10px_30px_-8px_rgba(0,0,0,0.35)] lg:bottom-6"
           aria-label={`Cart, ${items.length} document${items.length === 1 ? "" : "s"}`}
         >
