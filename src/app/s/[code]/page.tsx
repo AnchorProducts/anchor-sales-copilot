@@ -19,6 +19,8 @@ import DownloadAllButton from "./DownloadAllButton";
 export const dynamic = "force-dynamic";
 
 const OPENS_IN_BROWSER = new Set(["pdf", "png", "jpg", "jpeg", "webp", "gif"]);
+// Videos play on this page (preload="none": nothing is fetched until Play).
+const VIDEO_EXTS = new Set(["mp4", "mov", "m4v", "webm"]);
 
 function fileHref(code: string, n: number, fileName: string, download = false) {
   return `/s/${code}/${n}/${urlFileName(fileName)}${download ? "?download=1" : ""}`;
@@ -101,8 +103,19 @@ export default async function SharePage({ params }: { params: Promise<{ code: st
           {files.map((f) => (
             <li
               key={f.n}
-              className="flex flex-col gap-3 rounded-[18px] border border-[var(--border-default)] bg-[var(--surface-card)] p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="overflow-hidden rounded-[18px] border border-[var(--border-default)] bg-[var(--surface-card)]"
             >
+              {f.available && VIDEO_EXTS.has(f.ext) && (
+                <video
+                  src={fileHref(code, f.n, f.fileName)}
+                  controls
+                  playsInline
+                  preload="none"
+                  className="aspect-video w-full bg-black"
+                  aria-label={f.fileName}
+                />
+              )}
+              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <div className={`break-words text-sm font-semibold ${f.available ? "text-[var(--anchor-deep)]" : "text-[var(--anchor-gray)]"}`}>
                   {f.fileName}
@@ -132,6 +145,7 @@ export default async function SharePage({ params }: { params: Promise<{ code: st
                 </a>
               </div>
               )}
+              </div>
             </li>
           ))}
         </ul>

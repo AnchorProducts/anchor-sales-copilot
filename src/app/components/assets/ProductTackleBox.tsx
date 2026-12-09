@@ -10,7 +10,7 @@ import { prefixCandidatesForProduct, sharedFilesForPrefixes, mergedFoldersForPro
 import { getViewAs } from "@/lib/role/viewAs";
 import { compressImages } from "@/lib/media/compressImage";
 import { isArchivePath, withArchivePrefix } from "@/lib/library/archive";
-import { isShareablePath, niceDocName } from "@/lib/library/docNames";
+import { isShareablePath, isVideoPath, niceDocName } from "@/lib/library/docNames";
 import { useShareCart, type CartItem } from "@/lib/library/shareCart";
 import { ShareCartButton, ShareDialog } from "./ShareCart";
 
@@ -251,6 +251,7 @@ function visibilityFromPath(path: string): "public" | "internal" {
 function typeFromPath(path: string) {
   const ext = extOf(path);
   if (IMAGE_EXTS.has(ext)) return "image";
+  if (isVideoPath(path)) return "video";
   if (ext === "pdf") return "document";
   return "document";
 }
@@ -400,6 +401,45 @@ function formatSheetDate(iso: string | null | undefined): string | null {
 /* ---------------------------------------------
    Component
 --------------------------------------------- */
+
+/**
+ * An install video that fetches nothing until it's tapped (they run 70–90 MB,
+ * and a rep on a roof may be on cellular). Plays inline on a phone instead of
+ * jumping to full screen; the browser's own controls handle full screen.
+ * `src` is the inline doc-open address, which redirects to a signed storage
+ * URL — storage answers the byte-range requests iPhones need to play video.
+ */
+function VideoPlayer({ src, title }: { src: string; title: string }) {
+  const [playing, setPlaying] = useState(false);
+  if (playing) {
+    return (
+      <video
+        src={src}
+        controls
+        autoPlay
+        playsInline
+        preload="metadata"
+        className="aspect-video w-full bg-black"
+        aria-label={title}
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setPlaying(true)}
+      className="group flex aspect-video w-full flex-col items-center justify-center gap-3 bg-[#063F23] text-white"
+      aria-label={`Play ${title}`}
+    >
+      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/90 text-[#047835] transition-transform group-hover:scale-105">
+        <svg viewBox="0 0 24 24" className="ml-1 h-6 w-6" fill="currentColor" aria-hidden>
+          <path d="M8 5v14l11-7z" />
+        </svg>
+      </span>
+      <span className="px-4 text-center text-[13px] font-semibold">Play {title}</span>
+    </button>
+  );
+}
 
 export default function ProductTackleBox({ productId }: { productId: string }) {
   const supabase = useMemo(() => supabaseBrowser(), []);
@@ -742,6 +782,11 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
 
   // Thumbnails ask for a 480px copy — the grid draws them at card size, and the
   // originals are full camera photos. Clicking opens the full-size file.
+  function videoSrc(path: string) {
+    const base = docOpenHref(path, false);
+    return accessToken ? `${base}&token=${encodeURIComponent(accessToken)}` : base;
+  }
+
   function imgSrc(path: string) {
     const base = `${docOpenHref(path, false)}&w=480`;
     return accessToken ? `${base}&token=${encodeURIComponent(accessToken)}` : base;
@@ -1556,11 +1601,84 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                 {t("nothingInTab")}
               </div>
             ) : (() => {
+              const videos = filtered.filter((a) => isVideoPath(a.path));
               const images = filtered.filter((a) => IMAGE_EXTS.has(extOf(a.path)));
-              const docs   = filtered.filter((a) => !IMAGE_EXTS.has(extOf(a.path)));
+              const docs   = filtered.filter((a) => !IMAGE_EXTS.has(extOf(a.path)) && !isVideoPath(a.path));
 
               return (
                 <div className="mt-4 space-y-4">
+                  {/* ── Install videos ─────────────────────────────── */}
+                  {videos.length > 0 && (
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      {videos.map((a) => (
+                        <div
+                          key={a.id}
+                          className="overflow-hidden rounded-[20px] border border-[var(--mo-sep)] bg-[var(--surface-card)]"
+                        >
+                          <VideoPlayer src={videoSrc(a.path)} title={nameFor(a)} />
+                          <div className="p-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="min-w-0 truncate text-sm font-semibold text-black">{nameFor(a)}</div>
+                              {isArchivePath(a.path) ? (
+                                <span className="shrink-0 rounded-full bg-[#e5e7eb] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#4b5563]">
+                                  {t("tabArchive")}
+                                </span>
+                              ) : a.visibility === "internal" ? (
+                                <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-semibold text-black/70">{t("internal")}</span>
+                              ) : null}
+                            </div>
+                            {isAdmin && formatSheetDate(a.updated_at) && (
+                              <div className="mt-0.5 text-[11px] text-black/45">Updated {formatSheetDate(a.updated_at)}</div>
+                            )}
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => shareAsset(a)}
+                                className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-black/10 bg-white px-3 text-[12px] font-semibold text-black sm:flex-none"
+                              >
+                                Share
+                              </button>
+                              {isShareablePath(a.path) && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleCart(a)}
+                                  aria-pressed={cart.has(a.path)}
+                                  className={`inline-flex h-9 flex-1 items-center justify-center rounded-xl border px-3 text-[12px] font-semibold sm:flex-none ${
+                                    cart.has(a.path)
+                                      ? "border-[#047835] bg-[#F0FDF4] text-[#047835]"
+                                      : "border-black/10 bg-white text-black"
+                                  }`}
+                                >
+                                  {cart.has(a.path) ? "In cart ✓" : "Add to cart"}
+                                </button>
+                              )}
+                              {isAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => pickReplacement(a)}
+                                    disabled={replacingPath === a.path}
+                                    className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-black/10 bg-white px-3 text-[12px] font-semibold text-black disabled:opacity-60 sm:flex-none"
+                                  >
+                                    {replacingPath === a.path ? "Replacing…" : "Replace"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteAsset(a)}
+                                    disabled={deletingPath === a.path}
+                                    className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-red-200 bg-red-50 px-3 text-[12px] font-semibold text-red-700 disabled:opacity-60 sm:flex-none"
+                                  >
+                                    {deletingPath === a.path ? "Deleting…" : "Delete"}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {/* ── Image grid ─────────────────────────────────── */}
                   {images.length > 0 && (
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">

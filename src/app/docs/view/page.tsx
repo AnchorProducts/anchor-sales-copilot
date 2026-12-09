@@ -36,6 +36,9 @@ const OFFICE_EXTS = new Set(["doc", "docx", "ppt", "pptx", "xls", "xlsx"]);
 // An <img> ignores those headers and can't execute SVG scripts, so it's both
 // functional and safe. (Also fixes desktop, where images hit the PDF fallback.)
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "svg", "gif", "avif", "bmp"]);
+// Install videos play in a <video>; the inline address redirects to a signed
+// storage URL, which answers the range requests iPhones need.
+const VIDEO_EXTS = new Set(["mp4", "mov", "m4v", "webm"]);
 function extOf(path: string) {
   const m = path.split("?")[0].toLowerCase().match(/\.([a-z0-9]+)$/);
   return m ? m[1] : "";
@@ -73,6 +76,7 @@ function DocViewer() {
 
   const isOffice = OFFICE_EXTS.has(extOf(path));
   const isImage = IMAGE_EXTS.has(extOf(path));
+  const isVideo = VIDEO_EXTS.has(extOf(path));
 
   const inlineSrc = useMemo(() => {
     if (!path) return "";
@@ -114,10 +118,11 @@ function DocViewer() {
   // the redirect URL is authenticated.
   useEffect(() => {
     if (!inlineSrc || token === null) return;
-    if (isOffice || isImage) return;
+    // Videos play in this page too, so Back still leads to the tackle box.
+    if (isOffice || isImage || isVideo) return;
     if (!isMobileDevice()) return;
     window.location.replace(inlineSrc);
-  }, [inlineSrc, token, isOffice, isImage]);
+  }, [inlineSrc, token, isOffice, isImage, isVideo]);
 
   const downloadHref = useMemo(() => {
     if (!path) return "";
@@ -231,6 +236,10 @@ function DocViewer() {
       <div className="flex-1 overflow-auto bg-[var(--surface-page)]">
         {!inlineSrc ? (
           <div className="p-6 text-sm text-[var(--anchor-gray)]">No document specified.</div>
+        ) : isVideo ? (
+          <div className="flex min-h-full items-center justify-center bg-black p-0 sm:p-3">
+            <video src={inlineSrc} controls autoPlay playsInline preload="metadata" className="max-h-full w-full" aria-label={title} />
+          </div>
         ) : isImage ? (
           // Images (incl. SVG) render in an <img> so they display inline on
           // mobile instead of downloading. overflow-auto on the container lets

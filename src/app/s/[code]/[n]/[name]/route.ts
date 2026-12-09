@@ -5,7 +5,9 @@
 // served. ?download=1 makes it an attachment instead of opening inline.
 
 import { NextResponse } from "next/server";
-import { getShareLink, recordShareOpen, streamStoredFile } from "@/lib/library/shareLinks";
+import { fileStillExists, getShareLink, recordShareOpen, streamStoredFile } from "@/lib/library/shareLinks";
+import { isVideoPath } from "@/lib/library/docNames";
+import { signStorageUrl } from "@/lib/storage/signedLinks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +25,14 @@ export async function GET(
   const download = new URL(req.url).searchParams.get("download") === "1";
   // Opening the file straight from the link (one-document shares) counts as an open.
   if (link.items.length === 1 && !download) recordShareOpen(link.code);
+
+  // A video plays straight from storage: phones fetch video in byte ranges,
+  // which storage answers and a streamed pass-through would not. Downloads
+  // still come through here so they save under the readable name.
+  if (!download && isVideoPath(item.path) && (await fileStillExists(item.path))) {
+    const signed = await signStorageUrl("knowledge", item.path);
+    if (signed) return NextResponse.redirect(signed, { status: 302, headers: { "Cache-Control": "no-store" } });
+  }
 
   const res = await streamStoredFile(item.path, item.name, download ? "attachment" : "inline", {
     // A replaced file keeps its path, so don't let anyone hold it long.

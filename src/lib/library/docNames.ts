@@ -57,7 +57,7 @@ const GENERIC_WORDS = new Set([
   "manual", "instructions", "assembly", "cad", "case", "study", "studies",
   "test", "report", "reports", "manufacturer", "approval", "letter",
   "presentation", "intake", "form", "image", "photo", "pic", "pics", "drawing",
-  "pdf", "doc", "docx", "final", "rev", "v", "new", "copy", "archive",
+  "pdf", "doc", "docx", "final", "rev", "v", "new", "copy", "archive", "video", "mp4",
 ]);
 
 function words(s: string): string[] {
@@ -72,6 +72,14 @@ function titleCase(ws: string[]): string {
   return ws
     .map((w) => (/^[a-z]\d|^\d/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
     .join(" ");
+}
+
+export const VIDEO_EXTS = new Set(["mp4", "mov", "m4v", "webm"]);
+
+/** A video file (install videos live as install-video.mp4 next to the sheets). */
+export function isVideoPath(path: string): boolean {
+  const m = String(path || "").toLowerCase().split("?")[0].match(/\.([a-z0-9]+)$/);
+  return !!m && VIDEO_EXTS.has(m[1]);
 }
 
 /** "Sales Sheet", "Spec", … — or null when the path doesn't say. */
@@ -92,7 +100,9 @@ export function niceDocName(opts: { product?: string | null; path: string; title
   const product = String(opts.product || "").trim();
   const path = String(opts.path || "");
   const key = categoryKeyFromPath(path);
-  const kind = key ? KIND_LABELS[key] : null;
+  // "install-video.mp4" would otherwise read as an Install Guide.
+  const video = isVideoPath(path);
+  const kind = video ? (/install/i.test(basename(path)) ? "Install Video" : "Video") : key ? KIND_LABELS[key] : null;
 
   // A title an admin typed beats the storage name; a title that is just the
   // storage file name ("Data-Sheet.pdf") is no better than the path.
@@ -107,6 +117,8 @@ export function niceDocName(opts: { product?: string | null; path: string; title
     const own = titleCase(words(source));
     return own || kind || "Document";
   }
+
+  if (video) return detail.length ? `${product} ${kind} - ${titleCase(detail)}` : `${product} ${kind}`;
 
   if (kind && key !== "pictures") {
     const base = `${product} ${kind}`;
@@ -185,6 +197,9 @@ const CONTENT_TYPES: Record<string, string> = {
   gif: "image/gif",
   svg: "image/svg+xml",
   mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xls: "application/vnd.ms-excel",
