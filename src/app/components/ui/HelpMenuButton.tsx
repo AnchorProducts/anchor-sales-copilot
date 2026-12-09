@@ -24,7 +24,7 @@ const HIDE_EXACT = new Set(["/", "/signup", "/forgot", "/reset"]);
 // on a shelf. Whoever is holding the phone may have no account at all, so
 // every piece of app chrome on it is either a dead end or a way out of the
 // one thing they came to do.
-const HIDE_PREFIXES = ["/auth", "/docs", "/grab"];
+const HIDE_PREFIXES = ["/auth", "/docs", "/grab", "/s"];
 
 // Is this the installed home-screen app rather than a browser tab? iOS Safari
 // answers with its own non-standard flag instead of the display-mode query.

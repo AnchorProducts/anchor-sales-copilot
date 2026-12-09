@@ -17,7 +17,7 @@ const HIDE_EXACT = new Set(["/", "/signup", "/forgot", "/reset"]);
 // /grab/* is the PUBLIC marketing-aisle page. Role has no bearing on it — it
 // works without an account at all — so the switcher would do nothing there
 // except sit on top of the heading.
-const HIDE_PREFIXES = ["/auth", "/docs", "/grab"];
+const HIDE_PREFIXES = ["/auth", "/docs", "/grab", "/s"];
 
 function shouldHide(pathname: string) {
   if (HIDE_EXACT.has(pathname)) return true;

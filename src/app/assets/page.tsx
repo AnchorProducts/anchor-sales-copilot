@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import AssetsBrowser from "../components/assets/AssetsBrowser";
+import { ShareCartButton } from "@/app/components/assets/ShareCart";
 import { Card } from "@/app/components/ui/Card";
 import { AppNavbar } from "@/app/components/ui/AppNavbar";
 import { useTranslation } from "@/lib/i18n/useTranslation";
@@ -75,6 +76,8 @@ export default function AssetsPage() {
           <AssetsBrowser />
         )}
       </div>
+      {/* The share cart follows reps from tackle box to tackle box. */}
+      <ShareCartButton />
     </main>
   );
 }

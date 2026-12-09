@@ -15,7 +15,9 @@ function deriveBackLabel(from: string): string {
   if (from.startsWith("/chat")) return "Copilot";
   if (from.startsWith("/internal-assets/docs")) return "Documents";
   if (from.startsWith("/internal-assets")) return "Internal Assets";
-  if (from.startsWith("/assets")) return "Solution";
+  if (from.startsWith("/assets/documents")) return "Documents";
+  if (/^\/assets\/[^/]+/.test(from)) return "Tackle Box";
+  if (from.startsWith("/assets")) return "Resource Library";
   return "Back";
 }
 
@@ -119,8 +121,10 @@ function DocViewer() {
 
   const downloadHref = useMemo(() => {
     if (!path) return "";
-    return `/api/doc-open?path=${encodeURIComponent(path)}&download=1${tokenQS}`;
-  }, [path, tokenQS]);
+    // ?name= saves it as "U2000 TPO Sales Sheet.pdf", not the shared storage
+    // name "sales-sheet.pdf".
+    return `/api/doc-open?path=${encodeURIComponent(path)}&download=1&name=${encodeURIComponent(title)}${tokenQS}`;
+  }, [path, title, tokenQS]);
 
   function downloadDoc() {
     if (!downloadHref || typeof document === "undefined") return;
@@ -246,11 +250,18 @@ function DocViewer() {
               Loading preview…
             </div>
           ) : officeSrc ? (
+            // sandbox WITHOUT allow-top-navigation: on phones the Office
+            // viewer's own links ("Open in Word", mobile view) used to replace
+            // this whole page — in the installed app that left reps on a
+            // Microsoft page with no way back to the tackle box. Now those
+            // open in a new window (allow-popups) and this page, with its
+            // Back button, stays put.
             <iframe
               src={officeSrc}
               title={title}
               className="h-full w-full border-0"
               allowFullScreen
+              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads"
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">

@@ -11,7 +11,7 @@
 // arrive as email links that have to work where they're opened, /docs is
 // published documentation, and /grab is the public QR pickup page whose
 // visitors aren't app users at all.
-export const GATE_EXEMPT_PREFIXES = ["/auth", "/docs", "/grab", "/reset", "/forgot"];
+export const GATE_EXEMPT_PREFIXES = ["/auth", "/docs", "/grab", "/s", "/reset", "/forgot"];
 
 // Set when someone takes the "continue in browser" escape hatch. sessionStorage,
 // not localStorage: it lasts the rest of that browsing session, then the gate

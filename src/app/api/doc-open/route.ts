@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { signStorageUrl } from "@/lib/storage/signedLinks";
 import { supabaseRoute } from "@/lib/supabase/server";
+import { safeFileStem } from "@/lib/library/docNames";
+import { streamStoredFile } from "@/lib/library/shareLinks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -179,21 +181,6 @@ async function findRepAgreementFallbackPath(pathOptions: string[], requestedPath
   return scored[0]?.fullPath || null;
 }
 
-function contentTypeFor(path: string) {
-  const ext = extOf(path);
-  if (ext === "pdf") return "application/pdf";
-  if (ext === "png") return "image/png";
-  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
-  if (ext === "webp") return "image/webp";
-  if (ext === "svg") return "image/svg+xml";
-  if (ext === "mp4") return "video/mp4";
-  if (ext === "docx")
-    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  if (ext === "pptx")
-    return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-  return "application/octet-stream";
-}
-
 function isInternalPath(path: string) {
   const p = String(path || "").toLowerCase();
   return (
@@ -335,47 +322,31 @@ export async function GET(req: Request) {
 
   /* ------------------------------------------------
      ✅ DOWNLOAD: proxy so attachment is forced
+     Streamed (a 20 MB sales sheet would blow the 4.5 MB cap on a buffered
+     function response), and saved under the readable name the opener passes
+     in ?name= ("U2000 TPO Sales Sheet") instead of the storage name
+     ("sales-sheet.pdf") that every tackle box shares.
   ------------------------------------------------- */
 
-  let file: Blob | null = null;
-  let resolvedPath = pathOptions[0] || path;
+  const nameFor = (p: string) =>
+    searchParams.get("name")
+      ? safeFileStem(searchParams.get("name") || "")
+      : filenameFromPath(p).replace(/\.[a-z0-9]+$/i, "");
+
   for (const p of pathOptions) {
-    const { data, error } = await supabaseAdmin.storage.from("knowledge").download(p);
-    if (!error && data) {
-      file = data;
-      resolvedPath = p;
-      break;
-    }
+    const res = await streamStoredFile(p, nameFor(p), "attachment", { "Cache-Control": "no-store" });
+    if (res) return res;
   }
 
-  if (!file && pathOptions.some((p) => p.toLowerCase().includes("rep-agreements"))) {
+  if (pathOptions.some((p) => p.toLowerCase().includes("rep-agreements"))) {
     const fallbackPath = await findRepAgreementFallbackPath(pathOptions, path);
     if (fallbackPath) {
-      const { data, error } = await supabaseAdmin.storage.from("knowledge").download(fallbackPath);
-      if (!error && data) {
-        file = data;
-        resolvedPath = fallbackPath;
-      }
+      const res = await streamStoredFile(fallbackPath, nameFor(fallbackPath), "attachment", { "Cache-Control": "no-store" });
+      if (res) return res;
     }
   }
 
-  if (!file) {
-    return NextResponse.json({ error: "Could not download file" }, { status: 500 });
-  }
-
-  const arrayBuf = await file.arrayBuffer();
-  const filename = filenameFromPath(resolvedPath);
-  const contentType = contentTypeFor(resolvedPath);
-
-  return new NextResponse(arrayBuf, {
-    status: 200,
-    headers: {
-      "Content-Type": contentType,
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "no-store",
-    },
-  });
+  return NextResponse.json({ error: "Could not download file" }, { status: 500 });
 }
 
 export async function HEAD() {

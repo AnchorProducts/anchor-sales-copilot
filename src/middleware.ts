@@ -46,6 +46,10 @@ export async function middleware(req: NextRequest) {
 
   if (isPublicPath(pathname)) return NextResponse.next();
 
+  // Share links (/s/<code>) are public pages for customers. A rep checking a
+  // link they just made must not be bounced by the per-deploy role gate.
+  if (pathname === "/s" || pathname.startsWith("/s/")) return NextResponse.next();
+
   // Role-based deploy gating (UI pages only — never /api/*)
   if (!pathname.startsWith("/api")) {
     const isInternalDeploy = process.env.NEXT_PUBLIC_APP_MODE === "internal";

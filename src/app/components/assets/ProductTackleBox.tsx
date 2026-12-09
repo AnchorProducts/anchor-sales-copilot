@@ -10,6 +10,9 @@ import { prefixCandidatesForProduct, sharedFilesForPrefixes, mergedFoldersForPro
 import { getViewAs } from "@/lib/role/viewAs";
 import { compressImages } from "@/lib/media/compressImage";
 import { isArchivePath, withArchivePrefix } from "@/lib/library/archive";
+import { isShareablePath, niceDocName } from "@/lib/library/docNames";
+import { useShareCart, type CartItem } from "@/lib/library/shareCart";
+import { ShareCartButton, ShareDialog } from "./ShareCart";
 
 function catalogDisplayName(rawName: string | undefined | null): string {
   if (!rawName) return "";
@@ -469,6 +472,10 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
   });
   const [formMsg, setFormMsg] = useState<string | null>(null);
 
+  const cart = useShareCart();
+  // The single sheet whose Share dialog is open.
+  const [sharing, setSharing] = useState<CartItem | null>(null);
+
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [imageUploadMsg, setImageUploadMsg] = useState<string | null>(null);
@@ -746,7 +753,24 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
   // (no native mobile renderer) and images (SVG downloads instead of rendering
   // when opened directly — Supabase serves it as an attachment) always go
   // through the in-app viewer.
-  function openInline(path: string) {
+  // What this file is called when it is opened, sent or downloaded:
+  // "Existing Mechanical Tie-Down Sales Sheet", not "sales-sheet".
+  function nameFor(a: AssetRow): string {
+    if (SHARED_FILE_TITLES[a.path]) return SHARED_FILE_TITLES[a.path];
+    return niceDocName({ product: catalogDisplayName(product?.name), path: a.path, title: a.title });
+  }
+
+  function cartItemFor(a: AssetRow): CartItem {
+    return { path: a.path, name: nameFor(a), product: catalogDisplayName(product?.name) };
+  }
+
+  function toggleCart(a: AssetRow) {
+    if (cart.has(a.path)) cart.remove(a.path);
+    else cart.add(cartItemFor(a));
+  }
+
+  function openInline(a: AssetRow) {
+    const path = a.path;
     const ext = extOf(path);
     const isOffice = OFFICE_EXTS.has(ext);
     const isImage = IMAGE_EXTS.has(ext);
@@ -757,40 +781,58 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
     const qs = new URLSearchParams({
       path,
       from: window.location.pathname,
-      title: titleFromPath(path),
+      title: nameFor(a),
     });
     window.location.href = `/docs/view?${qs.toString()}`;
   }
 
-  async function shareAsset(path: string) {
-    // Share a link that works on iOS. This endpoint should redirect to a signed URL.
-    const url = new URL(docOpenHref(path, false), window.location.origin).toString();
-    const title = titleFromPath(path);
-
-    try {
-      // Web Share API (iOS Safari supports this)
-      if (navigator.share) {
-        await navigator.share({ title, text: title, url });
-        return;
-      }
-    } catch {
-      // user cancelled or share failed — fall through to copy
+  async function shareAsset(a: AssetRow) {
+    // Customer-facing files get a short public link with a readable name.
+    if (isShareablePath(a.path)) {
+      setSharing(cartItemFor(a));
+      return;
     }
 
+    // Internal files stay behind sign-in: share the in-app viewer instead.
+    const qs = new URLSearchParams({ path: a.path, title: nameFor(a) });
+    const url = new URL(`/docs/view?${qs.toString()}`, window.location.origin).toString();
     try {
       await navigator.clipboard.writeText(url);
-      setFormMsg("Link copied.");
-      setTimeout(() => setFormMsg(null), 1500);
+      setFormMsg("Internal document — link copied (opens for signed-in Anchor staff only).");
+      setTimeout(() => setFormMsg(null), 2500);
     } catch {
-      setFormMsg("Couldn’t share or copy link.");
+      setFormMsg("Couldn’t copy link.");
       setTimeout(() => setFormMsg(null), 1500);
+    }
+  }
+
+  // How many share links already sent to customers include this file (or any
+  // file in this folder). 0 if share links aren't set up or the check fails —
+  // the warning is a courtesy, never a blocker.
+  async function sentLinkCount(q: { path?: string; prefix?: string }): Promise<number> {
+    try {
+      const qs = new URLSearchParams(q.path ? { path: q.path } : { prefix: q.prefix || "" });
+      const res = await fetch(`/api/admin/share-usage?${qs.toString()}`, { credentials: "include", cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      return res.ok ? Number(json?.count) || 0 : 0;
+    } catch {
+      return 0;
     }
   }
 
   async function deleteAsset(a: AssetRow) {
     if (!isAdmin) return;
     const label = a.title || basename(a.path);
-    const ok = window.confirm(`Delete "${label}"? This removes it from storage permanently.`);
+    const sent = await sentLinkCount({ path: a.path });
+    const ok = window.confirm(
+      sent > 0
+        ? `"${label}" is in ${sent} link${sent === 1 ? "" : "s"} already sent to customers. ` +
+            `Deleting it breaks ${sent === 1 ? "that link" : "those links"} for this sheet.\n\n` +
+            `To put out a new version, Cancel and use Replace instead — every sent link then shows the new file.\n\n` +
+            `Delete anyway? This removes it from storage permanently.`
+        : `Delete "${label}"? This removes it from storage permanently.`,
+    );
+
     if (!ok) return;
     setDeletingPath(a.path);
     try {
@@ -992,8 +1034,10 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
     if (!isAdmin || !product) return;
     const name = catalogDisplayName(product.name) || product.name;
     const folder = storagePrefix ? `\n\nThis will also permanently delete every file in the "${storagePrefix}" folder of the knowledge bucket.` : "";
+    const sent = storagePrefix ? await sentLinkCount({ prefix: storagePrefix }) : 0;
+    const links = sent > 0 ? `\n\n${sent} link${sent === 1 ? "" : "s"} already sent to customers include${sent === 1 ? "s" : ""} files from this tackle box and will stop working for them.` : "";
     const ok = window.confirm(
-      `Delete the entire "${name}" tackle box?\n\nThis removes the tacklebox and all its asset records from the database.${folder}\n\nThis cannot be undone.`
+      `Delete the entire "${name}" tackle box?\n\nThis removes the tacklebox and all its asset records from the database.${folder}${links}\n\nThis cannot be undone.`
     );
     if (!ok) return;
     setDeletingBox(true);
@@ -1528,7 +1572,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                           {/* Thumbnail — clicks open full-size */}
                           <button
                             type="button"
-                            onClick={() => openInline(a.path)}
+                            onClick={() => openInline(a)}
                             className="block w-full"
                           >
                             <img
@@ -1559,11 +1603,26 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                             <div className="mt-2 flex gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => openInline(a.path)}
+                                onClick={() => openInline(a)}
                                 className="flex-1 rounded-lg bg-[#047835] py-1.5 text-[11px] font-semibold text-white"
                               >
                                 {t("view")}
                               </button>
+                              {isShareablePath(a.path) && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleCart(a)}
+                                  aria-pressed={cart.has(a.path)}
+                                  title={cart.has(a.path) ? "Remove from cart" : "Add to cart"}
+                                  className={`flex-1 rounded-lg border py-1.5 text-[11px] font-semibold ${
+                                    cart.has(a.path)
+                                      ? "border-[#047835] bg-[#F0FDF4] text-[#047835]"
+                                      : "border-black/10 bg-white text-black"
+                                  }`}
+                                >
+                                  {cart.has(a.path) ? "In cart ✓" : "+ Cart"}
+                                </button>
+                              )}
                             </div>
                             {isAdmin && (
                               <>
@@ -1626,18 +1685,32 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                                   </div>
                                 )}
                               </div>
-                              <div className="flex w-full gap-2 sm:w-auto sm:justify-end">
+                              <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap sm:justify-end">
                                 <button
                                   type="button"
-                                  onClick={() => openInline(a.path)}
+                                  onClick={() => openInline(a)}
                                   className="inline-flex flex-1 sm:flex-none items-center justify-center rounded-xl bg-[#047835] px-3 py-2 text-[12px] font-semibold text-white whitespace-nowrap"
                                 >
                                   Open →
                                 </button>
+                                {isShareablePath(a.path) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleCart(a)}
+                                    aria-pressed={cart.has(a.path)}
+                                    className={`inline-flex flex-1 sm:flex-none items-center justify-center rounded-xl border px-3 py-2 text-[12px] font-semibold whitespace-nowrap ${
+                                      cart.has(a.path)
+                                        ? "border-[#047835] bg-[#F0FDF4] text-[#047835]"
+                                        : "border-black/10 bg-white text-black hover:bg-black/[0.03]"
+                                    }`}
+                                  >
+                                    {cart.has(a.path) ? "In cart ✓" : "Add to cart"}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => shareAsset(a.path)}
-                                  className="hidden sm:inline-flex items-center justify-center rounded-xl border border-black/10 bg-white px-3 py-2 text-[12px] font-semibold text-black whitespace-nowrap hover:bg-black/[0.03]"
+                                  onClick={() => shareAsset(a)}
+                                  className="inline-flex flex-1 sm:flex-none items-center justify-center rounded-xl border border-black/10 bg-white px-3 py-2 text-[12px] font-semibold text-black whitespace-nowrap hover:bg-black/[0.03]"
                                 >
                                   Share
                                 </button>
@@ -1897,6 +1970,8 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
           )}
         </>
       )}
+      <ShareCartButton />
+      {sharing && <ShareDialog items={[sharing]} onClose={() => setSharing(null)} />}
     </section>
   );
 }

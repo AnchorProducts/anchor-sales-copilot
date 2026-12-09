@@ -15,7 +15,7 @@ const seenKey = (userId: string) => `anchor.profilePrompt.${userId}.seen`;
 // Hide on auth screens (same convention as AppTutorial / AppSidebar) and on the
 // settings page itself — no point prompting someone to go where they already are.
 const HIDE_EXACT = new Set(["/", "/signup", "/forgot", "/reset"]);
-const HIDE_PREFIXES = ["/auth"];
+const HIDE_PREFIXES = ["/auth", "/s"];
 function shouldHide(pathname: string) {
   if (HIDE_EXACT.has(pathname)) return true;
   if (pathname.startsWith("/dashboard/settings")) return true;
