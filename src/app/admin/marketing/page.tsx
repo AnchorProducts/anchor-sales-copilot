@@ -8,15 +8,17 @@ import { Card } from "@/app/components/ui/Card";
 import { useTranslation } from "@/lib/i18n/useTranslation";
 import OrdersPanel from "@/app/admin/marketing-orders/OrdersPanel";
 import InventoryPanel from "@/app/admin/inventory/InventoryPanel";
+import AisleApprovalsPanel from "@/app/admin/marketing/AisleApprovalsPanel";
 
 export const dynamic = "force-dynamic";
 
-type MarketingTab = "orders" | "inventory";
+type MarketingTab = "orders" | "inventory" | "approvals";
 
 function tabFromUrl(): MarketingTab {
   if (typeof window === "undefined") return "orders";
   const t = new URLSearchParams(window.location.search).get("tab");
   if (t === "inventory") return "inventory";
+  if (t === "approvals") return "approvals";
   return "orders";
 }
 
@@ -76,6 +78,8 @@ export default function MarketingAdminCenterPage() {
   const tabs: { key: MarketingTab; label: string }[] = [
     { key: "orders", label: "Orders" },
     { key: "inventory", label: "Inventory" },
+    // No-order aisle checkouts. Admins approve them, so only admins see the tab.
+    ...(role === "admin" ? [{ key: "approvals" as const, label: "Aisle approvals" }] : []),
   ];
 
   return (
@@ -117,7 +121,13 @@ export default function MarketingAdminCenterPage() {
 
             {/* Each panel renders embedded — no nav shell of its own. Mounting only
                 the active tab keeps its data fresh on switch. */}
-            {tab === "orders" ? <OrdersPanel embedded /> : <InventoryPanel embedded />}
+            {tab === "approvals" && role === "admin" ? (
+              <AisleApprovalsPanel />
+            ) : tab === "inventory" ? (
+              <InventoryPanel embedded />
+            ) : (
+              <OrdersPanel embedded />
+            )}
           </>
         )}
       </div>

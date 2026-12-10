@@ -32,6 +32,7 @@ import {
   PIZZA_BOX_COMPONENTS,
   type PackagingRole,
 } from "@/lib/inventory";
+import { ApprovalWait, OrderPicker, type AisleOrder, type PendingCheckout } from "./OrderStep";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,9 @@ type Pickup = {
 };
 
 const ID_KEY = "anchor-grab-identity";
+// A no-order checkout waiting on an admin. Kept so a refresh (or the phone
+// locking) comes back to the wait instead of losing it.
+const PENDING_KEY = "anchor-grab-pending-checkout";
 
 function fmtDate(s: string) {
   try {
@@ -161,7 +165,13 @@ export default function GrabPage({
   const [lineKit, setLineKit] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
-  const [done, setDone] = useState<{ count: number; units: number; failed: string[] } | null>(null);
+  const [done, setDone] = useState<{ count: number; units: number; failed: string[]; order?: string } | null>(null);
+  // Group QR codes (whole aisle, a category) ask which order the stock is for.
+  // A per-item sample QR takes directly, as it always has.
+  const isGroup = !singleItem;
+  const [picking, setPicking] = useState(false);
+  const [pickErr, setPickErr] = useState<string | null>(null);
+  const [pendingCheckout, setPendingCheckout] = useState<PendingCheckout | null>(null);
 
   // Return half: the person's outstanding pickups and what's coming back.
   const [pickups, setPickups] = useState<Pickup[] | null>(null);
@@ -193,8 +203,15 @@ export default function GrabPage({
     [kitByKey]
   );
 
-  // Restore a remembered identity so repeat pickups skip the typing.
+  // Restore a remembered identity so repeat pickups skip the typing, and any
+  // checkout still waiting on an admin.
   useEffect(() => {
+    try {
+      const waiting = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
+      if (waiting?.id && waiting?.poll) setPendingCheckout({ id: String(waiting.id), poll: String(waiting.poll) });
+    } catch {
+      /* ignore */
+    }
     try {
       const saved = JSON.parse(localStorage.getItem(ID_KEY) || "null");
       if (saved?.name) setName(String(saved.name));
@@ -303,6 +320,42 @@ export default function GrabPage({
     }
   }
 
+  // The cart as the API takes it: one line per item, or per size of a sized item.
+  function cartLines() {
+    return selected.flatMap((it) =>
+      (it.sizes || []).length
+        ? Object.entries(sizeQty[it.id] || {})
+            .filter(([, n]) => n > 0)
+            .map(([size, n]) => ({ item_id: it.id, quantity: n, size, kit: null, components: [] }))
+        : [
+            {
+              item_id: it.id,
+              quantity: qty[it.id],
+              kit: kitFor(it) || null,
+              components: comps[it.id] || [],
+            },
+          ]
+    );
+  }
+
+  function rememberIdentity() {
+    try {
+      localStorage.setItem(ID_KEY, JSON.stringify({ name: name.trim(), email: email.trim() }));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function clearCart() {
+    setQty({});
+    setSizeQty({});
+    setComps({});
+    setForBox({});
+    setLineKit({});
+  }
+
+  // Tap Take: check the basics, then either ask which order it's for (group QR)
+  // or take it directly (per-item QR).
   async function submit() {
     setFormErr(null);
     if (!selected.length) return setFormErr("Add a quantity to at least one item.");
@@ -317,8 +370,17 @@ export default function GrabPage({
       setFormErr("Enter a valid email at the top before tapping Take.");
       return toTop();
     }
+    if (isGroup) {
+      setPickErr(null);
+      setPicking(true);
+      return;
+    }
+    await take(null);
+  }
 
+  async function take(order: AisleOrder | null) {
     setBusy(true);
+    setPickErr(null);
     try {
       const res = await fetch("/api/public/grab", {
         method: "POST",
@@ -328,53 +390,84 @@ export default function GrabPage({
           name: name.trim(),
           email: email.trim(),
           website,
-          items: selected.flatMap((it) =>
-            (it.sizes || []).length
-              ? Object.entries(sizeQty[it.id] || {})
-                  .filter(([, n]) => n > 0)
-                  .map(([size, n]) => ({ item_id: it.id, quantity: n, size, kit: null, components: [] }))
-              : [
-                  {
-                    item_id: it.id,
-                    quantity: qty[it.id],
-                    kit: kitFor(it) || null,
-                    components: comps[it.id] || [],
-                  },
-                ]
-          ),
+          ...(order ? { order_id: order.id } : { scope: "item" }),
+          items: cartLines(),
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
-        setFormErr(json?.error || "Couldn't record that pickup.");
+        const msg = json?.error || "Couldn't record that pickup.";
+        if (picking) setPickErr(msg);
+        else setFormErr(msg);
         if (res.status === 409) void load(); // stock moved under us — refresh
         return;
       }
-      try {
-        localStorage.setItem(ID_KEY, JSON.stringify({ name: name.trim(), email: email.trim() }));
-      } catch {
-        /* ignore */
-      }
+      rememberIdentity();
       const taken = (json?.taken || []) as { quantity: number }[];
       const failed = (json?.failed || []) as { item_name: string; error: string }[];
       setDone({
         count: taken.length,
         units: taken.reduce((n, t) => n + (t.quantity || 0), 0),
         failed: failed.map((f) => `${f.item_name}: ${f.error}`),
+        order: order ? `${order.requester}'s order #${order.short_id}` : undefined,
       });
-      setQty({});
-      setSizeQty({});
-      setComps({});
-      setForBox({});
-      setLineKit({});
+      setPicking(false);
+      clearCart();
       toTop(); // the "Thanks" confirmation is at the top
       setPickups(null); // the return list is stale now
       await load(); // refresh remaining counts
     } catch {
-      setFormErr("Couldn't reach the server. Try again.");
+      const msg = "Couldn't reach the server. Try again.";
+      if (picking) setPickErr(msg);
+      else setFormErr(msg);
     } finally {
       setBusy(false);
     }
+  }
+
+  // No order: send the cart to the admins. Nothing leaves the shelf yet.
+  async function askApproval(reason: string) {
+    setBusy(true);
+    setPickErr(null);
+    try {
+      const res = await fetch("/api/public/grab/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, name: name.trim(), email: email.trim(), website, reason, items: cartLines() }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.id) {
+        setPickErr(json?.error || "Couldn't send the request.");
+        return;
+      }
+      rememberIdentity();
+      const waiting = { id: String(json.id), poll: String(json.poll) };
+      try {
+        localStorage.setItem(PENDING_KEY, JSON.stringify(waiting));
+      } catch {
+        /* ignore */
+      }
+      setPendingCheckout(waiting);
+      setPicking(false);
+      setDone(null);
+      clearCart();
+      toTop();
+    } catch {
+      setPickErr("Couldn't reach the server. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function finishCheckout() {
+    try {
+      localStorage.removeItem(PENDING_KEY);
+    } catch {
+      /* ignore */
+    }
+    setPendingCheckout(null);
+    setPickups(null);
+    void load();
   }
 
   // ── Return half ────────────────────────────────────────────────────────────
@@ -543,7 +636,9 @@ export default function GrabPage({
           </h1>
           <p className="mt-1 text-sm text-[var(--anchor-gray,#5b6b66)]">
             {mode === "take"
-              ? "Set how many of each you're taking, add your name once, and tap Take."
+              ? isGroup
+                ? "Set how many of each you're taking, add your name once, tap Take, then pick the order it's for."
+                : "Set how many of each you're taking, add your name once, and tap Take."
               : "Bringing tradeshow gear back? Look it up and put it back on the count."}
           </p>
           {mode === "take" && (
@@ -577,11 +672,16 @@ export default function GrabPage({
         {done && (
           <Card className="mb-4 border-green-200 bg-green-50 p-4 text-sm text-green-800">
             Thanks! Recorded <strong>{done.units}</strong> unit{done.units === 1 ? "" : "s"} across{" "}
-            <strong>{done.count}</strong> item{done.count === 1 ? "" : "s"}.
+            <strong>{done.count}</strong> item{done.count === 1 ? "" : "s"}
+            {done.order ? <> for <strong>{done.order}</strong></> : null}.
             {done.failed.length > 0 && (
               <div className="mt-2 text-amber-800">Couldn&apos;t take: {done.failed.join("; ")}.</div>
             )}
           </Card>
+        )}
+
+        {mode === "take" && pendingCheckout && (
+          <ApprovalWait token={token} pending={pendingCheckout} onFinished={finishCheckout} />
         )}
 
         {retDone && (
@@ -939,7 +1039,7 @@ export default function GrabPage({
       </div>
 
       {/* Sticky action bar — appears once something is selected. */}
-      {mode === "take" && selected.length > 0 && (
+      {mode === "take" && selected.length > 0 && !pendingCheckout && (
         <div className="fixed inset-x-0 bottom-0 border-t border-black/10 bg-white/95 p-3 backdrop-blur">
           {/* Repeated here, next to the button: the top-of-page copy is usually
               scrolled out of view by the time someone taps Take. */}
@@ -957,12 +1057,8 @@ export default function GrabPage({
               <button
                 type="button"
                 onClick={() => {
-                  setQty({});
-                  setSizeQty({});
+                  clearCart();
                   setFormErr(null);
-                  setComps({});
-                  setForBox({});
-                  setLineKit({});
                 }}
                 className="text-xs text-[var(--anchor-gray,#5b6b66)] underline"
               >
@@ -974,6 +1070,18 @@ export default function GrabPage({
             </Button>
           </div>
         </div>
+      )}
+
+      {picking && (
+        <OrderPicker
+          token={token}
+          summary={`${totalUnits} unit${totalUnits === 1 ? "" : "s"} · ${selected.length} item${selected.length === 1 ? "" : "s"}`}
+          busy={busy}
+          error={pickErr}
+          onClose={() => setPicking(false)}
+          onPickOrder={(o) => void take(o)}
+          onAskApproval={(reason) => void askApproval(reason)}
+        />
       )}
 
       {mode === "return" && returning.length > 0 && (

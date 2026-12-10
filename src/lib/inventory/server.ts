@@ -121,6 +121,8 @@ export async function getGrabConfig(): Promise<GrabConfig | null> {
 export async function notifyGrab(args: {
   by: string;
   email: string;
+  /** "for order #1a2b3c4d (Jane Doe)", or how it was approved. */
+  forOrder?: string;
   items: { name: string; quantity: number; remaining: number; components?: string[]; kit?: string | null }[];
 }): Promise<void> {
   if (!args.items.length) return;
@@ -141,14 +143,14 @@ export async function notifyGrab(args: {
   // Push: a compact one-liner. Email: an itemized list.
   const pushBody =
     args.items.length === 1
-      ? `${args.by} grabbed ${parts[0]}.`
-      : `${args.by} grabbed ${args.items.length} items (${totalUnits} units): ${parts.join(", ")}.`;
+      ? `${args.by} grabbed ${parts[0]}${args.forOrder ? ` ${args.forOrder}` : ""}.`
+      : `${args.by} grabbed ${args.items.length} items (${totalUnits} units)${args.forOrder ? ` ${args.forOrder}` : ""}: ${parts.join(", ")}.`;
   const subject =
     args.items.length === 1
       ? `Aisle pickup — ${args.items[0].name}`
       : `Aisle pickup — ${args.items.length} items`;
   const emailText =
-    `${args.by} <${args.email}> grabbed:\n` +
+    `${args.by} <${args.email}> grabbed${args.forOrder ? ` ${args.forOrder}` : ""}:\n` +
     args.items.map((i) => `  • ${i.quantity} × ${i.name}${pkg(i)} (${i.remaining} left)`).join("\n") +
     `\n\nInventory: ${internalAppUrl(url)}`;
 

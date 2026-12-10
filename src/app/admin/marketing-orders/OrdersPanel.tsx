@@ -21,6 +21,7 @@ import { useOrderUnread } from "@/lib/marketing/useOrderUnread";
 import { packagingKitLabel } from "@/lib/inventory";
 import { normalizeOemSpec, oemBoxes, oemUnits } from "@/lib/marketing/oemOrder";
 import { marketingAlertsFor } from "@/lib/inventory";
+import AislePickups from "@/app/admin/marketing-orders/AislePickups";
 import { Input, Select, Textarea } from "@/app/components/ui/Field";
 
 type MarketingOrder = {
@@ -275,9 +276,6 @@ export default function AdminMarketingOrdersPage({
       marketing_alert?: string | null;
     }[]
   >([]);
-  const [consumeDrafts, setConsumeDrafts] = useState<
-    Record<string, Array<{ item_id: string; quantity: string }>>
-  >({});
   const { counts: unread, markRead } = useOrderUnread();
 
   function toggleOrder(orderId: string) {
@@ -401,25 +399,6 @@ export default function AdminMarketingOrdersPage({
     }
   }
 
-  // Consumption-draft row helpers for an order's fulfillment picker.
-  function addConsumeRow(id: string) {
-    setConsumeDrafts((d) => ({ ...d, [id]: [...(d[id] || []), { item_id: "", quantity: "1" }] }));
-  }
-  function setConsumeRow(id: string, idx: number, patch: Partial<{ item_id: string; quantity: string }>) {
-    setConsumeDrafts((d) => {
-      const rows = [...(d[id] || [])];
-      rows[idx] = { ...rows[idx], ...patch };
-      return { ...d, [id]: rows };
-    });
-  }
-  function removeConsumeRow(id: string, idx: number) {
-    setConsumeDrafts((d) => {
-      const rows = [...(d[id] || [])];
-      rows.splice(idx, 1);
-      return { ...d, [id]: rows };
-    });
-  }
-
   // The overlay item for a given series. Both the overlays paired with a sample
   // and any ordered on their own come off that series' row — there is one per
   // anchor series, so which one matters.
@@ -440,18 +419,6 @@ export default function AdminMarketingOrdersPage({
     [overlayPoolFor]
   );
 
-  // The order's stock plan as rows, keeping only items that still exist — a
-  // deleted brochure can't be decremented, and a row for it would only fail.
-  const planRowsFor = useCallback(
-    (o: MarketingOrder) =>
-      Object.entries(o.stock_plan || {})
-        // Negative entries stay: they put what was taken out of an opened box
-        // back on the shelf.
-        .filter(([id, n]) => (n || 0) !== 0 && inventory.some((it) => it.id === id))
-        .map(([item_id, n]) => ({ item_id, quantity: n as number })),
-    [inventory]
-  );
-
   // Stage a phase change: the admin picks a new status, but nothing is saved until
   // they describe what they did. Re-selecting the current status cancels.
   function stageStatus(o: MarketingOrder, status: string) {
@@ -463,27 +430,6 @@ export default function AdminMarketingOrdersPage({
     }
     setPendingStatus((d) => ({ ...d, [o.id]: status }));
 
-    // Shipping or fulfilling: pre-fill what the order pulls from stock so the
-    // counts are confirmed rather than worked out by hand. An order placed since
-    // pizza boxes carries its whole plan — every item, paired overlay, and box
-    // piece and printable. An older one only knows its overlays. A custom order
-    // consumes no stock at all, so it gets nothing.
-    const planned = planRowsFor(o);
-    const prefill = planned.length
-      ? planned.map((r) => ({ item_id: r.item_id, quantity: String(r.quantity) }))
-      : overlayRowsFor(o)
-          .filter((r) => r.pool)
-          .map((r) => ({ item_id: r.pool!.id, quantity: String(r.units) }));
-    if (recordsStock(status) && prefill.length > 0 && !o.needs_custom_order) {
-      setConsumeDrafts((d) => {
-        let rows = d[o.id] || [];
-        for (const r of prefill) {
-          if (rows.some((x) => x.item_id === r.item_id)) continue;
-          rows = [...rows, r];
-        }
-        return { ...d, [o.id]: rows };
-      });
-    }
   }
 
   function cancelPhaseChange(id: string) {
@@ -492,10 +438,6 @@ export default function AdminMarketingOrdersPage({
       return rest;
     });
     setPhaseNoteDraft((d) => {
-      const { [id]: _omit, ...rest } = d;
-      return rest;
-    });
-    setConsumeDrafts((d) => {
       const { [id]: _omit, ...rest } = d;
       return rest;
     });
@@ -511,38 +453,21 @@ export default function AdminMarketingOrdersPage({
       setUpdateErr("Add a note describing what you did before moving this order.");
       return;
     }
-    // When fulfilling, attach any inventory the order consumed so stock is
-    // decremented. Only valid rows (item picked + positive qty) are sent.
-    const consumed =
-      status === "fulfilled"
-        ? (consumeDrafts[id] || [])
-            .map((r) => ({ item_id: r.item_id, quantity: Math.floor(Number(r.quantity)) }))
-            .filter((r) => r.item_id && Number.isFinite(r.quantity) && r.quantity !== 0)
-        : [];
-
     setSavingId(id);
     setUpdateErr(null);
     try {
       const res = await fetch("/api/marketing-orders", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status, note, ...(consumed.length ? { consumed } : {}) }),
+        body: JSON.stringify({ id, status, note }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
         setUpdateErr(json?.error || "Failed to update status.");
       } else {
-        // The status moved, but some stock decrements may have failed (e.g. not
-        // enough on hand). Surface that without blocking the fulfillment.
-        const failed = (json?.consumption || []).filter((c: any) => !c.ok);
         cancelPhaseChange(id);
         // Refresh so the attribution + latest-activity line reflect this change.
-        await Promise.all([loadOrders(), loadInventory()]);
-        if (failed.length) {
-          setUpdateErr(
-            `Order fulfilled, but ${failed.length} inventory item(s) couldn't be decremented (insufficient stock or removed). Check inventory.`
-          );
-        }
+        await loadOrders();
       }
     } catch (e: any) {
       setUpdateErr(e?.message || "Failed to update status.");
@@ -1486,98 +1411,12 @@ export default function AdminMarketingOrdersPage({
                               </div>
                             )}
 
-                            {/* Inventory consumption: when shipping or fulfilling.
-                                Optional — record which stock this order used so
-                                it's decremented. */}
+                            {/* Stock comes off at the aisle now: whoever pulls it
+                                scans a group QR code and picks this order. So
+                                fulfilling shows what was pulled instead of asking
+                                for it again. */}
                             {recordsStock(pendingStatus[o.id]) && !o.needs_custom_order && (
-                              <div className="mt-3 rounded-lg border border-[var(--border-default)] bg-white p-2.5">
-                                <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--anchor-gray)]">
-                                  Inventory used (optional)
-                                </div>
-                                <p className="mt-0.5 text-[11px] text-[var(--anchor-gray)]">
-                                  Pick the stock item(s) this order consumed to decrement inventory.
-                                </p>
-                                {planRowsFor(o).length > 0 && (
-                                  <p className="mt-1 text-[11px] font-medium text-[var(--anchor-deep)]">
-                                    Pre-filled from the order — {planRowsFor(o).length} item
-                                    {planRowsFor(o).length === 1 ? "" : "s"}
-                                    {(o.pizza_boxes || 0) > 0
-                                      ? `, including everything in ${o.pizza_boxes} pizza box${o.pizza_boxes === 1 ? "" : "es"}`
-                                      : ""}
-                                    . Lower anything that didn&apos;t go out; a negative row puts what came
-                                    out of an opened box back on the shelf.
-                                  </p>
-                                )}
-                                {(o.overlay_units || 0) > 0 && planRowsFor(o).length === 0 && (
-                                  <div className="mt-1 text-[11px] font-medium text-[var(--anchor-deep)]">
-                                    {overlayRowsFor(o).length === 0 ? (
-                                      <p>
-                                        This order needs {o.overlay_units} overlay(s), but they aren&apos;t
-                                        tied to an anchor series — pick the right overlay item below.
-                                      </p>
-                                    ) : (
-                                      overlayRowsFor(o).map((r) => (
-                                        <p key={r.kit}>
-                                          {r.pool
-                                            ? `${packagingKitLabel(r.kit)} overlays pre-filled: ${r.units} (paired + ordered on their own come off the same stock).`
-                                            : `This order needs ${r.units} ${packagingKitLabel(r.kit)} overlay(s), but no item is tagged as that kit's overlay stock — set one in Marketing Inventory.`}
-                                        </p>
-                                      ))
-                                    )}
-                                  </div>
-                                )}
-                                {(consumeDrafts[o.id] || []).map((row, idx) => {
-                                  const picked = inventory.find((it) => it.id === row.item_id);
-                                  return (
-                                    <div key={idx} className="mt-2 flex items-center gap-2">
-                                      <Select
-                                        value={row.item_id}
-                                        onChange={(e) => setConsumeRow(o.id, idx, { item_id: e.target.value })}
-                                        className="h-9 flex-1 text-sm"
-                                      >
-                                        <option value="">Select item…</option>
-                                        {inventory.map((it) => (
-                                          <option key={it.id} value={it.id}>
-                                            {it.name} ({it.quantity_available} in stock)
-                                          </option>
-                                        ))}
-                                      </Select>
-                                      {/* Width on a wrapper — .ds-input's width:100% beats a
-                                          w-* on the field. A negative row puts stock back:
-                                          what was taken out of an opened pizza box. */}
-                                      <div className="w-24 shrink-0">
-                                        <Input
-                                          type="number"
-                                          step="1"
-                                          max={picked && Number(row.quantity) > 0 ? picked.quantity_available : undefined}
-                                          value={row.quantity}
-                                          onChange={(e) => setConsumeRow(o.id, idx, { quantity: e.target.value })}
-                                          className="h-9 text-sm"
-                                          aria-label={Number(row.quantity) < 0 ? "Quantity put back" : "Quantity used"}
-                                        />
-                                        {Number(row.quantity) < 0 && (
-                                          <span className="block text-[10px] font-semibold text-green-700">back on shelf</span>
-                                        )}
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => removeConsumeRow(o.id, idx)}
-                                        aria-label="Remove"
-                                        className="text-[var(--anchor-deep)]/60 hover:text-red-600"
-                                      >
-                                        <Icon name="xmark" className="h-4 w-4" />
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                                <button
-                                  type="button"
-                                  onClick={() => addConsumeRow(o.id)}
-                                  className="mt-2 text-xs font-semibold text-[var(--anchor-green)] hover:underline"
-                                >
-                                  + Add item
-                                </button>
-                              </div>
+                              <AislePickups orderId={o.id} />
                             )}
 
                             <div className="mt-2 flex flex-col gap-2 sm:flex-row">

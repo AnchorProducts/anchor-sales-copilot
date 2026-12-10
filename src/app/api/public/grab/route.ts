@@ -31,35 +31,20 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   clean,
   getGrabConfig,
-  consumeStock,
   signItemImage,
   notifyGrab,
   getPackagingPools,
-  kitPools,
-  adjustPoolStock,
   isMissingKitColumn,
-  type KitPools,
   type PackagingPools,
 } from "@/lib/inventory/server";
-import {
-  isInventoryCategory,
-  isPackagingKit,
-  itemSizes,
-  findSize,
-  takeFromSizes,
-  normalizeComponents,
-  packagingKitLabel,
-  PACKAGING_KITS,
-  PACKAGING_ROLES,
-  PIZZA_BOX_COMPONENTS,
-  type PackagingRole,
-} from "@/lib/inventory";
+import { isInventoryCategory, itemSizes, packagingKitLabel, PACKAGING_KITS, PIZZA_BOX_COMPONENTS } from "@/lib/inventory";
+import { grabOne, parseLines, type GrabResult } from "@/lib/inventory/grab";
+import { openOrderForAisle, recordOrderPickup } from "@/lib/inventory/aisleOrders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_GRAB_QTY = 10_000; // sanity ceiling; real cap is the item's stock
 
 // Best-effort, per-instance rate limit. Serverless instances are ephemeral so
 // this only slows a burst from one warm instance — a soft guard against a
@@ -174,195 +159,6 @@ export async function GET(req: Request) {
   }
 }
 
-// Normalize the requested lines into [{ item_id, quantity, kit, components }].
-// Accepts a cart (`items: [...]`) or the legacy single-item shape (`item_id` +
-// `quantity`). Component choices arrive as `components: ["pizza_box", …]`; the
-// pre-kit booleans still work, with `pizza_box: true` meaning the whole kit —
-// which is what "give me a pizza box" meant before the pieces were split out.
-//
-// `kit` is only consulted when the item itself has no kit set; an item that
-// knows its own series always wins, so nobody can spend the wrong count by
-// posting a different one.
-// `size`: for swag that comes in sizes, which one ("" otherwise). The same item
-// in two sizes is two lines.
-type Line = { item_id: string; quantity: number; kit: string | null; components: PackagingRole[]; size: string };
-
-function lineComponents(o: Record<string, unknown>): PackagingRole[] {
-  if (Array.isArray(o.components)) return normalizeComponents(o.components);
-  const legacy: PackagingRole[] = [];
-  if (o.pizza_box === true || o.pizza_box === "true") legacy.push(...PACKAGING_ROLES);
-  if (o.plastic_overlay === true || o.plastic_overlay === "true") legacy.push("overlay");
-  return normalizeComponents(legacy);
-}
-
-function parseLines(body: Record<string, unknown>): Line[] {
-  const raw = Array.isArray(body.items) ? (body.items as unknown[]) : [body];
-  const lines: Line[] = [];
-  for (const r of raw) {
-    const o = (r || {}) as Record<string, unknown>;
-    const id = clean(o.item_id);
-    const qty = Math.floor(Number(o.quantity));
-    if (!id) continue;
-    if (!Number.isFinite(qty) || qty <= 0) continue;
-    const components = lineComponents(o);
-    const kit = isPackagingKit(clean(o.kit)) ? clean(o.kit) : null;
-    const size = clean(o.size).slice(0, 20);
-    // Collapse duplicate lines for the same item and size (a chosen piece stays chosen).
-    const existing = lines.find((l) => l.item_id === id && l.size.toLowerCase() === size.toLowerCase());
-    if (existing) {
-      existing.quantity += qty;
-      existing.components = normalizeComponents([...existing.components, ...components]);
-      existing.kit = existing.kit || kit;
-    } else {
-      lines.push({ item_id: id, quantity: qty, kit, components, size });
-    }
-  }
-  return lines;
-}
-
-// Which kit pieces this item may draw: the full kit when it's offered with a
-// pizza box, the overlay alone when it's only offered an overlay — and never a
-// piece that series doesn't stock as an item. A request for a piece the item
-// doesn't offer is dropped rather than trusted.
-function allowedComponents(
-  item: { pizza_box?: boolean; plastic_overlay?: boolean },
-  forKit: KitPools
-): PackagingRole[] {
-  const configured = PACKAGING_ROLES.filter((k) => forKit[k]);
-  if (item.pizza_box) return configured;
-  if (item.plastic_overlay) return configured.filter((k) => k === "overlay");
-  return [];
-}
-
-type GrabResult =
-  | {
-      ok: true;
-      item_id: string;
-      item_name: string;
-      quantity: number;
-      remaining: number;
-      kit: string | null;
-      components: PackagingRole[];
-    }
-  | { ok: false; item_id: string; item_name: string; quantity: number; error: string };
-
-// Decrement one item with optimistic-concurrency retries; log the pickup and
-// draw down each kit piece the person asked for.
-async function grabOne(
-  line: Line,
-  who: { name: string; email: string; ip: string },
-  pools: PackagingPools
-): Promise<GrabResult> {
-  if (line.quantity > MAX_GRAB_QTY) {
-    return { ok: false, item_id: line.item_id, item_name: "", quantity: line.quantity, error: "Quantity too large." };
-  }
-
-  let itemName = "";
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const readItem = (cols: string) =>
-      supabaseAdmin.from("marketing_inventory_items").select(cols).eq("id", line.item_id).maybeSingle();
-    let { data: item, error: itemErr } = await readItem(
-      "id,name,category,quantity_available,pizza_box,plastic_overlay,packaging_kit,sizes"
-    );
-    if (itemErr && /sizes/.test(itemErr.message || "")) {
-      ({ data: item, error: itemErr } = await readItem(
-        "id,name,category,quantity_available,pizza_box,plastic_overlay,packaging_kit"
-      ));
-    }
-    if (isMissingKitColumn(itemErr)) {
-      ({ data: item } = await readItem("id,name,quantity_available,pizza_box,plastic_overlay"));
-    }
-    if (!item) {
-      return { ok: false, item_id: line.item_id, item_name: "", quantity: line.quantity, error: "No longer exists." };
-    }
-    itemName = clean((item as any).name);
-    const available = (item as any).quantity_available as number;
-    // Sized swag: the size has to be one of the item's, and that size's count
-    // is what caps the pickup.
-    const sizes = itemSizes(item as any);
-    const size = sizes.length ? findSize(sizes, line.size) : null;
-    if (sizes.length && !size) {
-      return { ok: false, item_id: line.item_id, item_name: itemName, quantity: line.quantity, error: "Pick a size." };
-    }
-    if (size) itemName = `${itemName} (${size.label})`;
-    if (size && line.quantity > size.quantity) {
-      return {
-        ok: false,
-        item_id: line.item_id,
-        item_name: itemName,
-        quantity: line.quantity,
-        error: size.quantity > 0 ? `Only ${size.quantity} left in ${size.label}.` : `${size.label} is out of stock.`,
-      };
-    }
-    if (line.quantity > available) {
-      return {
-        ok: false,
-        item_id: line.item_id,
-        item_name: itemName,
-        quantity: line.quantity,
-        error: available > 0 ? `Only ${available} left.` : "Out of stock.",
-      };
-    }
-
-    const moved = await consumeStock(
-      line.item_id,
-      line.quantity,
-      available,
-      size ? takeFromSizes(sizes, line.quantity, { [size.label]: line.quantity }) : undefined
-    );
-    if (moved.ok) {
-      // The item's own series is authoritative; the request's kit only fills in
-      // for an item nobody has assigned one to yet.
-      const kit = clean((item as any).packaging_kit) || line.kit;
-      const forKit = kitPools(pools, kit);
-      const components = normalizeComponents(line.components, allowedComponents(item as any, forKit));
-
-      const logRow = {
-        item_id: line.item_id,
-        item_name: itemName,
-        grabbed_by_name: who.name,
-        grabbed_by_email: who.email,
-        quantity: line.quantity,
-        components,
-        packaging_kit: components.length ? kit : null,
-        // Kept in step with `components` so the pre-kit reading of the log —
-        // "did a box / an overlay go with this?" — still answers correctly.
-        pizza_box: components.includes("pizza_box"),
-        plastic_overlay: components.includes("overlay"),
-        ip: who.ip,
-        ...(size ? { size: size.label } : {}),
-      };
-      let { error: logErr } = await supabaseAdmin.from("marketing_item_grabs").insert(logRow);
-      // The size is in item_name too, so before 20261103_000001 drop the column
-      // and keep the record.
-      if (logErr && /size/.test(logErr.message || "") && "size" in logRow) {
-        const { size: _s, ...rest } = logRow as typeof logRow & { size?: string };
-        ({ error: logErr } = await supabaseAdmin.from("marketing_item_grabs").insert(rest));
-      }
-      // Stock has already moved, so the pickup MUST be logged. Pre-migration,
-      // log it without the kit columns rather than lose the record.
-      if (isMissingKitColumn(logErr)) {
-        const { components: _c, packaging_kit: _k, ...legacy } = logRow;
-        await supabaseAdmin.from("marketing_item_grabs").insert(legacy);
-      }
-
-      for (const key of components) await adjustPoolStock(forKit[key]?.id, -line.quantity);
-
-      return {
-        ok: true,
-        item_id: line.item_id,
-        item_name: itemName,
-        quantity: line.quantity,
-        remaining: moved.available,
-        kit: components.length ? kit : null,
-        components,
-      };
-    }
-    // conflict → retry with a fresh read
-  }
-  return { ok: false, item_id: line.item_id, item_name: itemName, quantity: line.quantity, error: "Stock changed — retry." };
-}
-
 // POST — record a pickup of one or more items and decrement stock. Identity
 // (name + email) is entered once for the whole cart.
 export async function POST(req: Request) {
@@ -391,20 +187,49 @@ export async function POST(req: Request) {
     if (!lines.length) return NextResponse.json({ error: "Pick at least one item." }, { status: 400 });
     if (lines.length > 100) return NextResponse.json({ error: "Too many items at once." }, { status: 400 });
 
+    // The group QR codes (whole aisle, per category) must name the order this
+    // stock is for; with no order the page sends a checkout request instead
+    // (/api/public/grab/checkout). Only a per-item sample QR — one item — takes
+    // directly, as before.
+    const orderId = clean(body.order_id);
+    const perItem = clean(body.scope) === "item" && lines.length === 1;
+    let order: Awaited<ReturnType<typeof openOrderForAisle>> = null;
+    if (orderId) {
+      order = await openOrderForAisle(orderId);
+      if (!order) {
+        return NextResponse.json(
+          { error: "That order is no longer open. Pick another, or ask for checkout approval." },
+          { status: 409 }
+        );
+      }
+    } else if (!perItem) {
+      return NextResponse.json(
+        { error: "Pick the order you're fulfilling, or ask for checkout approval." },
+        { status: 400 }
+      );
+    }
+
     // Resolve every kit's piece pools once for the whole cart.
     const pools = await getPackagingPools();
 
     // Process sequentially — carts are small, and this keeps stock math simple.
     const results: GrabResult[] = [];
-    for (const line of lines) results.push(await grabOne(line, { name, email, ip }, pools));
+    for (const line of lines) {
+      results.push(await grabOne(line, { name, email, ip }, pools, { order_id: order?.id ?? null }));
+    }
 
     const taken = results.filter((r): r is Extract<GrabResult, { ok: true }> => r.ok);
     const failed = results.filter((r): r is Extract<GrabResult, { ok: false }> => !r.ok);
+
+    if (taken.length && order) {
+      await recordOrderPickup(order.id, { name, email }, taken);
+    }
 
     if (taken.length) {
       void notifyGrab({
         by: name,
         email,
+        forOrder: order ? order.label : undefined,
         items: taken.map((t) => ({
           name: t.item_name,
           quantity: t.quantity,
