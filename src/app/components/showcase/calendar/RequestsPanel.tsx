@@ -22,9 +22,11 @@ import {
 } from "@/lib/showcase/calendar";
 
 /* ============================================================================
- * The keeper's request queue: internal requests from the app and external ones
- * from the anchorp.com form, side by side. Approve picks the dates and puts a
- * booking on the calendar; decline takes an optional reason the requester sees.
+ * Every showcase request: internal ones from the app and external ones from
+ * the anchorp.com form, side by side. Everyone internal sees the list; only
+ * the keeper (canEdit) gets Approve / Decline. Approve picks the dates and
+ * puts a booking on the calendar; decline needs a reason, which the requester
+ * gets (a push, or an email for a website request).
  * ==========================================================================*/
 
 const LABEL = "mb-1 block text-[13px] font-medium text-[var(--anchor-gray)]";
@@ -32,18 +34,29 @@ const LABEL = "mb-1 block text-[13px] font-medium text-[var(--anchor-gray)]";
 export default function RequestsPanel({
   requests,
   events,
+  canEdit,
   onChanged,
 }: {
   requests: ShowcaseRequest[];
   events: CalendarEvent[];
+  canEdit: boolean;
   onChanged: (message: string) => void;
 }) {
   const [filter, setFilter] = useState<RequestStatus>("pending");
-  const shown = requests.filter((r) => r.status === filter);
-  const count = (s: RequestStatus) => requests.filter((r) => r.status === s).length;
+  const [mineOnly, setMineOnly] = useState(false);
+  const territoryCount = requests.filter((r) => r.in_territory).length;
+  const scoped = mineOnly ? requests.filter((r) => r.in_territory) : requests;
+  const shown = scoped.filter((r) => r.status === filter);
+  const count = (s: RequestStatus) => scoped.filter((r) => r.status === s).length;
 
   return (
     <div className="space-y-4">
+      {territoryCount > 0 && (
+        <label className="flex items-center gap-2 text-[14px]">
+          <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} />
+          Only website requests in my territory ({territoryCount})
+        </label>
+      )}
       <Segmented
         full
         ariaLabel="Request status"
@@ -60,7 +73,7 @@ export default function RequestsPanel({
           {filter === "pending" ? "No requests waiting." : `Nothing ${filter} yet.`}
         </p>
       ) : (
-        shown.map((r) => <RequestCard key={r.id} request={r} events={events} onChanged={onChanged} />)
+        shown.map((r) => <RequestCard key={r.id} request={r} events={events} canEdit={canEdit} onChanged={onChanged} />)
       )}
     </div>
   );
@@ -105,10 +118,12 @@ export function RequestDetails({ r }: { r: ShowcaseRequest }) {
 function RequestCard({
   request: r,
   events,
+  canEdit,
   onChanged,
 }: {
   request: ShowcaseRequest;
   events: CalendarEvent[];
+  canEdit: boolean;
   onChanged: (message: string) => void;
 }) {
   const [mode, setMode] = useState<"idle" | "approve" | "decline">("idle");
@@ -129,6 +144,8 @@ function RequestCard({
     if (action === "approve") {
       if (!start) return setError("Pick the date for this booking.");
       if (end && end < start) return setError("The end date is before the start date.");
+    } else if (!note.trim()) {
+      return setError("Say why it's declined.");
     }
     setBusy(true);
     const res = await calendarFetch("/api/showcase-calendar/requests", {
@@ -152,16 +169,26 @@ function RequestCard({
             Received {new Date(r.created_at).toLocaleDateString()}
           </p>
         </div>
-        <SourceBadge source={r.source} />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <SourceBadge source={r.source} />
+          {r.in_territory && (
+            <span className="inline-flex rounded-full bg-[var(--anchor-mint)]/50 px-2 py-0.5 text-[11px] font-semibold text-[var(--anchor-deep)]">
+              Your territory
+            </span>
+          )}
+          {r.mine && <span className="text-[11px] font-semibold text-[var(--anchor-gray)]">Your request</span>}
+        </div>
       </div>
 
       <RequestDetails r={r} />
 
       {r.status !== "pending" && r.decision_note && (
-        <p className="text-[13px] text-[var(--anchor-gray)]">Note: {r.decision_note}</p>
+        <p className="text-[13px] text-[var(--anchor-gray)]">
+          {r.status === "declined" ? "Reason" : "Note"}: {r.decision_note}
+        </p>
       )}
 
-      {r.status === "pending" && mode === "idle" && (
+      {canEdit && r.status === "pending" && mode === "idle" && (
         <div className="flex gap-2">
           <Button onClick={() => setMode("approve")}>Approve</Button>
           <Button variant="secondary" onClick={() => setMode("decline")}>
@@ -231,12 +258,16 @@ function RequestCard({
         <div className="space-y-3 rounded-xl bg-[var(--mo-fill)]/60 p-3">
           <label className="block">
             <span className={LABEL}>
-              Reason (optional{r.source === "internal" ? ", the requester sees it" : ""})
+              Reason (required.{" "}
+              {r.source === "external"
+                ? "It's emailed to the customer, so write it for them"
+                : "The requester sees it"}
+              )
             </span>
             <Textarea rows={2} value={note} maxLength={MAX_NOTES} onChange={(e) => setNote(e.target.value)} />
           </label>
           <div className="flex gap-2">
-            <Button variant="destructive" onClick={() => decide("decline")} disabled={busy}>
+            <Button variant="destructive" onClick={() => decide("decline")} disabled={busy || !note.trim()}>
               {busy ? "Declining…" : "Decline"}
             </Button>
             <Button variant="ghost" onClick={() => setMode("idle")} disabled={busy}>

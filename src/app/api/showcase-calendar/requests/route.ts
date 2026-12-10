@@ -5,9 +5,11 @@ import {
   blockingBlockout,
   calendarCaller,
   deny,
+  announceRequest,
+  emailCustomerDecision,
   notes,
-  notifyKeepers,
   readJson,
+  requestsInTerritory,
   syncExternalRequests,
   text,
 } from "@/lib/showcase/calendarServer";
@@ -17,7 +19,6 @@ import {
   daysBetween,
   formatRange,
   parseYmd,
-  place,
   requestTitle,
   type ShowcaseRequest,
 } from "@/lib/showcase/calendar";
@@ -27,13 +28,16 @@ export const dynamic = "force-dynamic";
 
 /* Requests for the mobile showcase.
  *
- *   GET    keeper: every request, internal and external (the website form is
- *                  pulled in first). Anyone else: their own requests.
+ *   GET    any internal user: every request, internal and external (the
+ *          website form is pulled in first), each marked `mine` and
+ *          `in_territory` (a website request in the viewer's inside-sales
+ *          territory). Only the keeper can act on them.
  *   POST   any internal user asks for the truck. The keeper gets a push.
  *   PATCH  keeper: { id, action: "approve", start_date, end_date?, title?, notes? }
  *                  puts a booking on the calendar.
- *                  { id, action: "decline", note? }
- *                  The requester (if internal) gets a push either way. */
+ *                  { id, action: "decline", note }   — a reason is required.
+ *                  The requester hears either way: a push for an internal
+ *                  request, an email for a website one. */
 
 const COLUMNS =
   "id,source,contact_name,contact_email,contact_phone,company,event,city,state,zip,preferred_date,alternate_date,notes,status,decision_note,decided_at,created_at";
@@ -42,15 +46,22 @@ export async function GET() {
   const caller = await calendarCaller();
   if ("error" in caller) return deny(caller);
 
-  let q = supabaseAdmin.from("showcase_requests").select(COLUMNS).order("created_at", { ascending: false }).limit(300);
-  if (caller.canEdit) {
-    await syncExternalRequests();
-  } else {
-    q = q.eq("requested_by", caller.userId);
-  }
-  const { data, error } = await q;
+  await syncExternalRequests();
+  const { data, error } = await supabaseAdmin
+    .from("showcase_requests")
+    .select(`${COLUMNS},requested_by`)
+    .order("created_at", { ascending: false })
+    .limit(300);
   if (error) return Response.json({ error: "Couldn't load requests." }, { status: 500 });
-  return Response.json({ requests: (data ?? []) as ShowcaseRequest[], canEdit: caller.canEdit });
+
+  const rows = (data ?? []) as (ShowcaseRequest & { requested_by: string | null })[];
+  const territory = await requestsInTerritory(rows, caller.email);
+  const requests: ShowcaseRequest[] = rows.map(({ requested_by, ...r }) => ({
+    ...r,
+    mine: requested_by === caller.userId,
+    in_territory: territory.has(r.id),
+  }));
+  return Response.json({ requests, canEdit: caller.canEdit });
 }
 
 export async function POST(req: Request) {
@@ -84,16 +95,9 @@ export async function POST(req: Request) {
   if (error) return Response.json({ error: "Couldn't send the request. Try again." }, { status: 500 });
 
   const r = data as ShowcaseRequest;
-  void notifyKeepers({
-    title: "New showcase request",
-    body: `${requestTitle(r)} · ${place(r) || "—"} · ${formatRange(r.preferred_date!, r.preferred_date!)}${
-      caller.name ? ` — from ${caller.name}` : ""
-    }`,
-    url: "/dashboard/showcase?tab=requests",
-    tag: `showcase-request-${r.id}`,
-  });
+  await announceRequest(r.id, caller.name);
 
-  return Response.json({ request: r }, { status: 201 });
+  return Response.json({ request: { ...r, mine: true, in_territory: false } }, { status: 201 });
 }
 
 export async function PATCH(req: Request) {
@@ -107,6 +111,10 @@ export async function PATCH(req: Request) {
   if (!body || !id) return Response.json({ error: "A request id is required." }, { status: 400 });
   if (action !== "approve" && action !== "decline") {
     return Response.json({ error: "Approve or decline." }, { status: 400 });
+  }
+  const reason = notes(body.note);
+  if (action === "decline" && !reason) {
+    return Response.json({ error: "Say why it's declined. The requester sees the reason." }, { status: 400 });
   }
 
   const { data: found } = await supabaseAdmin
@@ -178,23 +186,30 @@ export async function PATCH(req: Request) {
   } else {
     const { data: claimed } = await supabaseAdmin
       .from("showcase_requests")
-      .update({ status: "declined", decided_by: caller.userId, decided_at: now, decision_note: notes(body.note), updated_at: now })
+      .update({ status: "declined", decided_by: caller.userId, decided_at: now, decision_note: reason, updated_at: now })
       .eq("id", id)
       .eq("status", "pending")
       .select("id");
     if (!claimed?.length) return Response.json({ error: "That request was just decided." }, { status: 409 });
   }
 
-  if (request.requested_by && request.requested_by !== caller.userId) {
-    void sendPushToUser(request.requested_by, {
+  // Tell whoever asked. Internal: a push (even if the keeper asked, so the
+  // phone agrees with the screen). Website: an email to the customer.
+  if (request.source === "internal" && request.requested_by) {
+    await sendPushToUser(request.requested_by, {
       title: action === "approve" ? "Showcase request approved" : "Showcase request declined",
       body:
         action === "approve"
           ? `${requestTitle(request)} is on the calendar for ${formatRange(start, end)}.`
-          : `${requestTitle(request)}${notes(body.note) ? ` — ${notes(body.note)}` : ""}`,
+          : `${requestTitle(request)} — ${reason}`,
       url: "/dashboard/showcase?tab=requests",
       tag: `showcase-request-${id}`,
     }).catch(() => 0);
+  } else if (request.source === "external") {
+    await emailCustomerDecision(
+      request,
+      action === "approve" ? { approved: true, start, end } : { approved: false, reason: reason! }
+    );
   }
 
   const { data: updated } = await supabaseAdmin.from("showcase_requests").select(COLUMNS).eq("id", id).single();

@@ -23,6 +23,9 @@ export type SalesTool = {
    *  switch decides whether the tool exists at all; the grant decides who on
    *  that side of the app can see it. See src/lib/toolAccess.ts. */
   restricted?: boolean;
+  /** A tag, not a tile: there's nothing on the dashboard to switch on or off,
+   *  only the list of people it applies to. */
+  tagOnly?: boolean;
 };
 
 export const SALES_TOOLS: SalesTool[] = [
@@ -97,6 +100,17 @@ export const SALES_TOOLS: SalesTool[] = [
     description: "The mobile showcase calendar on the dashboard of internal reps who aren't assigned to Mobile Showcase.",
     icon: "calendar",
     audiences: ["internal"],
+  },
+  {
+    // A tag rather than a tile, assigned like Mobile Showcase. Only the people
+    // on it see the Independent Rep Agreements and Manufacturer Rep List.
+    key: "oem",
+    label: "OEM",
+    description: "Rep agreements and the manufacturer rep list. Only the people you tag can see them, admins included.",
+    icon: "users",
+    audiences: ["internal"],
+    restricted: true,
+    tagOnly: true,
   },
   {
     key: "marketing-orders",

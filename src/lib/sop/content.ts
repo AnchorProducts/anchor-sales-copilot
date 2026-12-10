@@ -944,39 +944,48 @@ export const SOP_SECTIONS: SopSection[] = [
     where: "/dashboard/showcase",
     href: "/dashboard/showcase",
     summary:
-      "For people running mobile-showcase truck stops. They log each stop and its photos; marketing reviews and publishes them on anchorp.com.",
+      "The mobile showcase truck's calendar, requests and photos. Only people assigned to Mobile Showcase can book; everyone else internal sees the calendar and can request the truck.",
     blocks: [
       {
         heading: "Give someone access",
         steps: [
           "Admin → **Manage tools** → **Mobile Showcase** → **Assign people**.",
-          "Make sure their email is also in **Portal Access**.",
+          "Make sure their email is also in **Portal Access**, so their photos reach anchorp.com.",
+        ],
+        bullets: [
+          "Admins can't book unless they're assigned too.",
         ],
       },
       {
-        heading: "File a stop",
+        heading: "Book the truck (assigned people)",
         steps: [
-          "**+ Add a stop**.",
-          "Fill **Date**, **City**, **Event**, an optional **Note**, and up to 10 photos.",
-          "Wait for the photos to say **Uploaded**, then **File this stop**.",
+          "**Calendar** → tap a day to add a booking or block out dates. Tap an entry to change or delete it; on a computer, drag it to another day.",
+          "**Requests** → **Approve** puts the request on the calendar; **Decline** needs a reason.",
         ],
         bullets: [
-          "Stops show **Pending review**, **On the site** or **Declined**; marketing's reason shows as \"Marketing said: …\".",
-          "Publishing happens on anchorp.com, not in this app. Nobody is notified automatically — tell marketing when stops are waiting.",
-          "A keeper's edit to a live stop goes on the website straight away.",
+          "You get a notification for every new request, from reps and from the website.",
+          "The requester hears either way: reps by notification, website customers by email (with your reason, so write it for them).",
         ],
       },
       {
-        heading: "Review what others file (keeper)",
+        heading: "Add photos (assigned people)",
         steps: [
-          "Open the stop from **Needs your review**.",
-          "Under **Your review**, tap **Approve** or **Deny** (add a reason for admin if denying). For photos, use **Approve** / **Deny** under each one.",
-          "An admin then publishes or declines it on anchorp.com → Marketing Hub → Showcase, where the keeper's call shows on the entry.",
+          "**Photos** → tap a booking whose day has come.",
+          "Add photos, wait for them to upload, then **Send**.",
         ],
         bullets: [
-          "Approve / Deny is a recommendation only. Nothing goes on or comes off the site until an admin decides.",
-          "Your own stops and photos skip this and go straight to admin.",
-          "At a stop today? It's under **Today** at the top. Open it and use **Add photos**.",
+          "Marketing reviews every photo before it's on anchorp.com. Declined photos show the reason.",
+          "You can remove a photo until it's live.",
+        ],
+      },
+      {
+        heading: "Request the truck (everyone else)",
+        steps: [
+          "Dashboard → showcase calendar card → **Request the showcase**.",
+        ],
+        bullets: [
+          "**Requests** shows every request and its status. You get a notification when yours is approved or declined, with the reason if declined.",
+          "Inside sales: website requests in your territory notify you and are marked **Your territory**.",
         ],
       },
     ],

@@ -9,7 +9,7 @@ import { useTranslation } from "@/lib/i18n/useTranslation";
 import { useEffectiveRole } from "@/lib/role/viewAs";
 import { FeatureGraphic, ToolLoader } from "@/app/components/visuals/FeatureGraphic";
 import { salesToolKey, HERO_FEATURE_TO_TOOL_KEY, type SalesAudience } from "@/lib/salesTools";
-import { isRestrictedTool } from "@/lib/toolAccess";
+import { OEM_TOOL_KEY, isOemOnlyBox, isRestrictedTool } from "@/lib/toolAccess";
 import { useToolAccess } from "@/lib/role/useToolAccess";
 import ShowcaseCalendarCard from "@/app/components/showcase/calendar/ShowcaseCalendarCard";
 import { isInternalEmail } from "@/lib/auth/internalEmail";
@@ -786,12 +786,13 @@ export default function DashboardPage() {
     const s = searchQ.trim().toLowerCase();
     if (!s) return [];
     return suggestData
+      .filter((p) => toolGrants.has(OEM_TOOL_KEY) || !isOemOnlyBox(p.name))
       .filter((p) => {
         const hay = [p.name, p.sku ?? "", p.series ?? "", p.section ?? ""].join(" ").toLowerCase();
         return hay.includes(s);
       })
       .slice(0, 6);
-  }, [searchQ, suggestData]);
+  }, [searchQ, suggestData, toolGrants]);
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {

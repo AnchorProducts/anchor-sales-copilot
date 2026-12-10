@@ -28,7 +28,7 @@ import {
  * The mobile showcase calendar.
  *
  * Everyone internal sees the month grid and what's coming up. The keeper
- * (Warren, and admins) also gets:
+ * (whoever is assigned to Mobile Showcase, admins included only if assigned) also gets:
  *   - tap a day → add a booking or block the day out
  *   - tap an entry → change it, move it, delete it
  *   - drag an entry to another day (computer) → moves it, keeping its length
@@ -203,7 +203,7 @@ export default function ShowcaseCalendar({ photos }: { photos?: ReactNode }) {
         onChange={setTab}
         options={[
           { value: "calendar", label: "Calendar" },
-          { value: "requests", label: canEdit ? `Requests${pending ? ` (${pending})` : ""}` : "Request the showcase" },
+          { value: "requests", label: `Requests${pending ? ` (${pending})` : ""}` },
           ...(photos ? [{ value: "photos" as const, label: "Photos" }] : []),
         ]}
       />
@@ -214,9 +214,15 @@ export default function ShowcaseCalendar({ photos }: { photos?: ReactNode }) {
         photos
       ) : tab === "requests" ? (
         canEdit ? (
-          <RequestsPanel requests={requests} events={list} onChanged={done} />
+          <RequestsPanel requests={requests} events={list} canEdit onChanged={done} />
         ) : (
-          <RequestForm mine={requests} onSent={done} />
+          <div className="space-y-6">
+            <RequestForm mine={requests.filter((r) => r.mine)} onSent={done} />
+            <section className="space-y-3">
+              <h2 className="px-1 text-[17px] font-semibold">All requests</h2>
+              <RequestsPanel requests={requests} events={list} canEdit={false} onChanged={done} />
+            </section>
+          </div>
         )
       ) : (
         <>

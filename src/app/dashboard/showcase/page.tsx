@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
  *
  *   Calendar — where the truck is booked. Every internal user can open it
  *              (view-only, plus "Request the showcase"); Showcase Stop
- *              assignees and admins edit it. The API decides who edits.
+ *              assignees (only) edit it. The API decides who edits.
  *   Stops    — filing stops and photos from the road for anchorp.com. Only for
  *              the people on the Showcase Stop list; the API routes enforce it.
  *

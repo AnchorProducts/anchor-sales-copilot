@@ -283,12 +283,14 @@ export default function AdminToolsPage() {
                     <div className="flex items-center gap-2">
                       <h3 className="truncate text-base font-bold text-[var(--anchor-deep)]">{tool.label}</h3>
                       {tool.restricted && (
-                        <span className="ds-badge !rounded-full bg-[#dbeafe] text-[#1e3a8a]">Assigned</span>
+                        <span className="ds-badge !rounded-full bg-[#dbeafe] text-[#1e3a8a]">{tool.tagOnly ? "Tag" : "Assigned"}</span>
                       )}
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-sm text-[var(--anchor-gray)]">{tool.description}</p>
                   </div>
 
+                  {/* A tag has no tile to switch on or off: only its list. */}
+                  {!tool.tagOnly && (
                   <div className="flex shrink-0 gap-4">
                     {SALES_AUDIENCES.map((aud) => {
                       const applies = tool.audiences.includes(aud);
@@ -313,6 +315,7 @@ export default function AdminToolsPage() {
                       );
                     })}
                   </div>
+                  )}
                   </div>
 
                   {/* Per-user access, for tools that are a named list rather

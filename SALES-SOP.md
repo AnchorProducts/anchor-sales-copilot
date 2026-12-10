@@ -214,53 +214,19 @@ There's a QR code at the marketing aisle. Scan it, and you can self-report what 
 
 **This tile is a named list, not a role.** An admin assigns specific people to it in Manage Tools, and if you're not one of them you won't see it at all — that's normal, not a fault. It's for whoever is actually on the road with the mobile showcase.
 
-If you are on the list, `/dashboard/showcase` is the showcase's home page, with three tabs: **Calendar** (where the truck is booked: add bookings, move them, block out dates), **Requests** (approve or decline requests from reps and from the website, which puts them on the calendar), and **Stops & photos** (below). What's on Stops & photos depends on whether you keep the schedule.
+If you are on the list, `/dashboard/showcase` is the showcase's home page, with three tabs:
 
-**Not on the list?** You still see the showcase calendar as a card on your dashboard, with **Request the showcase** to ask for the truck at a customer, yard or event. You get a notification when it's approved or declined.
+- **Calendar**: where the truck is booked. Add bookings, move them (change the dates, or drag on a computer), block out dates, and delete entries.
+- **Requests**: approve or decline requests from reps and from the website. You get a notification for every new one. Approving puts the booking on the calendar. Declining needs a reason: a rep gets it in a notification, a website customer gets it by email, so write it for them.
+- **Photos**: bookings whose day has come. Tap one to add photos or remove ones that aren't live yet.
 
-**Adding a stop:** on **Stops & photos**, tap **+ Add a stop**.
+Only people on the list can book, move, block out, delete or approve. That includes admins: an admin who isn't on the list can only request, like everyone else.
 
-- **Date** — defaults to today, because most stops are filed the day they happen
-- **City** and **Event** — both required
-- **Note** — optional, up to 1000 characters
-- **Photos** — optional, up to 10 at a time, from the camera or camera roll
+**Not on the list?** You see the showcase calendar as a card on your dashboard, view-only, with **Request the showcase** to ask for the truck at a customer, yard or event. On the **Requests** tab you see every request, from reps and from customers on the website, and their status. You get a notification when yours is approved or declined, and a declined one always comes with the reason.
 
-Then tap **File this stop**. You're taken back to the home page with "Sent to marketing for review."
+**Inside sales:** when a customer in your territory asks for the showcase on anchorp.com, you get a notification, and the request is marked **Your territory**. Tick **Only website requests in my territory** to see just those.
 
-**Filing is not publishing.** Every stop and every photo is filed *pending*. Marketing publishes or declines each one on anchorp.com, and the public page only ever shows what they published — so nothing you add appears on the website on its own, and you can't make it.
-
-### If you don't keep the schedule
-
-The home page lists **your stops**, newest first, each marked **Pending review**, **On the site** or **Declined**, with your photos underneath marked **Live**, **In review** or **Declined**. When marketing declines a stop or a single photo, the reason shows right there. Read it: it's usually something you can fix by filing again with a better photo or a clearer note. You can't edit or remove a stop after filing; file a new one and marketing declines the first.
-
-### If you keep the schedule
-
-Marketing decides who keeps it (see the Admin SOP). You get the whole schedule on one page:
-
-- **Totals** at the top: stops coming up, things waiting on marketing, and past stops that need photos. Tap one to jump to it.
-- **Needs photos:** stops on the site that have happened but have nothing from the day.
-- **Coming up** and **Past stops:** every stop, pending and declined ones included.
-- **Waiting on marketing:** pending stops, and stops with photos in review.
-- **Photos:** every photo on every stop, grouped by stop. Filter to Live, In review or Declined, and tap one to open its stop.
-
-Tap a stop to open it. From there you can:
-
-- **Fix its date, city, event or note.** Saving a stop that's on the site changes the website immediately. There's no second review, and the screen warns you.
-- **Add photos.** They wait for marketing. The usual case: a stop booked months ago is already on the site, the van goes, and you add the photos afterwards.
-- **Remove a photo** that's in review or was declined. A live photo can't be changed from the app; ask marketing.
-- **Remove the stop.** It always asks first, because it can't be undone, and removing a live stop takes it and its photos off the website.
-
-Status and "Requested" are marketing's. You can see them but not change them. There's no publish button anywhere.
-
-### Filing from a yard with one bar
-
-The screens are built for exactly that. **Each photo uploads the moment you choose it**, one at a time, not when you tap File or Save — so by then the slow part is done. If the submit itself fails, the photos stay uploaded: tap again and it re-sends the form only. If a photo fails to upload, tap **Try again** under it — you don't have to find it again.
-
-Photos are converted to JPEG and shrunk to a sensible size before they upload. That makes the upload faster, and it means an iPhone photo shows properly on every browser once it's on the site.
-
-> **Not live yet.** Until anchorp.com is switched over to the new site, filing a stop returns "The showcase isn't live on anchorp.com yet." Nothing is broken and nothing is lost — the feature simply isn't reachable until that cutover happens.
-
----
+**Photos go to marketing, not straight to the website.** Every photo is filed *pending*. Marketing publishes or declines each one on anchorp.com, so nothing you add appears on the website on its own. A declined photo shows marketing's reason under it.
 
 ## 9 — Support, settings, and the FAQ
 

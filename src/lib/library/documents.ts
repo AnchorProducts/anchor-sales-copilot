@@ -2,6 +2,8 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireInternalUser } from "@/lib/portalAccess";
 import { isArchiveDoc } from "@/lib/library/archive";
+import { userHasToolAccess } from "@/lib/toolAccessServer";
+import { OEM_ONLY_CATEGORIES, OEM_TOOL_KEY, isOemOnlyPath } from "@/lib/toolAccess";
 
 /* ============================================================================
  * Resource Library — the SHARED document source.
@@ -100,10 +102,19 @@ export async function getLibraryDocuments(): Promise<LibraryData | null> {
   // External reps never see internal-only material, whatever the deploy. The
   // archive check is belt-and-braces: archived uploads are written as internal,
   // but a hand-placed ARCHIVE- file outside internal/ must still stay inside.
-  const visible =
+  const roleVisible =
     access.appRole === "external_rep"
       ? docs.filter((d) => d.visibility !== "internal" && !d.isArchive)
       : docs;
+
+  // Rep agreements: only for people with the OEM tag, admins included.
+  const oemTagged = await userHasToolAccess(access.userId, OEM_TOOL_KEY);
+  const visible = oemTagged
+    ? roleVisible
+    : roleVisible.filter(
+        (d) =>
+          !(OEM_ONLY_CATEGORIES as readonly string[]).includes(d.categoryKey ?? "") && !isOemOnlyPath(d.path)
+      );
 
   const categories = Array.from(new Set(visible.map((d) => d.categoryLabel))).sort();
   const products = Array.from(

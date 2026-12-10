@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { OEM_ONLY_MESSAGE, OEM_TOOL_KEY, isOemOnlyBox } from "@/lib/toolAccess";
 
 type ProductRow = { id: string; name: string | null };
 
@@ -95,6 +96,22 @@ export default function InternalContactsList({ productId }: { productId: string 
         setError(pErr?.message || "Internal list not found.");
         setLoading(false);
         return;
+      }
+
+      // The manufacturer rep list is for OEM-tagged people only, admins
+      // included. The database enforces it too; this just says so plainly.
+      if (isOemOnlyBox((p as ProductRow).name)) {
+        const { data: grant } = await supabase
+          .from("tool_user_access")
+          .select("tool_key")
+          .eq("tool_key", OEM_TOOL_KEY)
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (!grant) {
+          setError(OEM_ONLY_MESSAGE);
+          setLoading(false);
+          return;
+        }
       }
 
       // memberships -> contacts

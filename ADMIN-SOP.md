@@ -129,7 +129,9 @@ Deactivating an admin tile **removes it from the console**; it is not shown grey
 
 A handful of tools are narrower than a whole audience. They live in a separate table, `tool_user_access`, and **both gates have to pass**: the audience switch decides whether the tool exists at all, and the named list decides who on that side of the app can see or open it.
 
-In Manage Tools these carry an **Assigned** badge and a "Who can use it" section under the audience switches. Today exactly one tool works this way: **Mobile Showcase**.
+In Manage Tools these carry an **Assigned** badge and a "Who can use it" section under the audience switches. Today one tool works this way: **Mobile Showcase**.
+
+**The OEM tag** uses the same list but has no tile, so it shows a **Tag** badge and no audience switches. Only the people tagged OEM see the **Independent Rep Agreements** and **Manufacturer Rep List** boxes in the Resource Library, admins included: tag yourself if you need them. The database enforces it (migration `20261210_000005_oem_tag.sql`), as do the library list and document links. There is no longer an upload form for rep agreements in the app. A new agreement needs its file in `knowledge/internal/rep-agreements/` **and** an `assets` row (category `rep_agreement_pdf` or `rep_agreement_docx`) on the Independent Rep Agreements box; a file alone won't show.
 
 Two consequences worth holding on to:
 
@@ -358,8 +360,11 @@ Keepers can't publish, and there's no publish button anywhere in the app. Saving
 
 The internal calendar of where the truck is booked. It's separate from the public schedule above: nothing on it goes to anchorp.com.
 
-- **Who edits:** everyone on the Mobile Showcase list (Warren), plus admins. They approve or decline requests, add bookings, move entries (change the dates, or drag to another day on a computer), block out dates, and delete entries.
-- **One page, one tool.** For people on the Mobile Showcase list, the **Mobile Showcase** tile opens Calendar, Requests, and Stops & photos together.
+- **Who sees what:** every internal user sees every booking and every request (internal and website). Inside reps are notified of website requests in their territory, using the same state/ZIP territory rules as marketing orders.
+- **Alerts:** the Mobile Showcase list (plus anyone on the `showcase_request` notification) is notified of every new request. Website requests arrive instantly: a trigger on `site_form_lead` pings `/api/showcase-calendar/requests/sync` (migration `20261210_000006`). If that ping ever fails, the request is picked up and announced the next time anyone opens the requests list.
+- **Decisions:** a decline needs a reason. Internal requesters get a push; website customers get an email (from `LEAD_NOTIFICATIONS_FROM`) with the dates or the reason.
+- **Who edits:** only the people on the Mobile Showcase list (Warren). Admins too only if they are on the list. They approve or decline requests, add bookings, move entries (change the dates, or drag to another day on a computer), block out dates, and delete entries.
+- **One page, one tool.** For people on the Mobile Showcase list, the **Mobile Showcase** tile opens Calendar, Requests, and Photos together.
 - **Who views:** every other internal user sees the calendar as a **card on their dashboard**: this month, what's coming up, and links to the full calendar (view-only) and the request form. You can hide that card for internal reps with **Showcase Calendar card** in Manage Tools. Instead of the Requests queue they get a **Request the showcase** form. The Anchor Internal Portal reads the same data (`showcase_calendar_feed`). The portal page itself is built in the website repo, see `docs/showcase-calendar-portal.md`.
 - **Requests come from two places.** Internal requests are sent from the app. External requests come from the anchorp.com `mobile-showcase` form and are pulled into the queue whenever Warren opens it. The website form has no date field, so Warren picks the date when he approves.
 - **Approving puts a booking on the calendar.** A booking can't share a day with a blockout: move or remove the blockout first. Two bookings on one day are allowed, and the screen points them out.

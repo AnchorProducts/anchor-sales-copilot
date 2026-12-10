@@ -23,6 +23,8 @@ import {
   isFolderLike,
 } from "@/lib/assets/storagePrefixes";
 import { getViewAs } from "@/lib/role/viewAs";
+import { useToolAccess } from "@/lib/role/useToolAccess";
+import { OEM_TOOL_KEY, isOemOnlyBox } from "@/lib/toolAccess";
 import {
   PRODUCT_OF_MONTH_KEY,
   parseProductOfMonth,
@@ -192,7 +194,16 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [allProducts, setProducts] = useState<ProductRow[]>([]);
+  // Rep agreements and the manufacturer rep list are for OEM-tagged people
+  // only (admins included). The database hides their contents too; this keeps
+  // the boxes themselves off the shelf.
+  const { grants } = useToolAccess();
+  const oemTagged = grants.has(OEM_TOOL_KEY);
+  const products = useMemo(
+    () => (oemTagged ? allProducts : allProducts.filter((p) => !isOemOnlyBox(p.name))),
+    [allProducts, oemTagged]
+  );
   // product.id -> number of public files inside its tackle box
   const [counts, setCounts] = useState<Record<string, number>>({});
   // Normalized names/slugs of deleted (hidden) solution tackle boxes, so their

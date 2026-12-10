@@ -44,6 +44,11 @@ export type ShowcaseRequest = {
   decision_note: string | null;
   decided_at: string | null;
   created_at: string;
+  /** Set by the requests API for the viewer: they sent it. */
+  mine?: boolean;
+  /** Set by the requests API: a website request in the viewer's inside-sales
+   *  territory. */
+  in_territory?: boolean;
 };
 
 export const MAX_TITLE = 120;

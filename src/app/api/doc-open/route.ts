@@ -5,6 +5,8 @@ import { signStorageUrl } from "@/lib/storage/signedLinks";
 import { supabaseRoute } from "@/lib/supabase/server";
 import { safeFileStem } from "@/lib/library/docNames";
 import { streamStoredFile } from "@/lib/library/shareLinks";
+import { userHasToolAccess } from "@/lib/toolAccessServer";
+import { OEM_TOOL_KEY } from "@/lib/toolAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -270,6 +272,15 @@ export async function GET(req: Request) {
       .maybeSingle();
     const role = String((prof as { role?: string } | null)?.role || "");
     if (role !== "admin" && role !== "anchor_rep") {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+  }
+
+  // 6) Rep agreements: only for people with the OEM tag, admins included.
+  //    Any candidate path naming the rep-agreements folder counts, since the
+  //    lookup below falls back to searching that folder.
+  if (pathOptions.some((p) => p.toLowerCase().includes("rep-agreements"))) {
+    if (!user || !(await userHasToolAccess(user.id, OEM_TOOL_KEY))) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
   }
