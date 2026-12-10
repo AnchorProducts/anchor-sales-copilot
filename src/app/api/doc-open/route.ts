@@ -186,6 +186,7 @@ function isInternalPath(path: string) {
   return (
     p.includes("/internal/") ||
     p.startsWith("internal/") ||
+    p.startsWith("accessories-fastners/") ||
     p.includes("/pricebook/") ||
     p.includes("/test/") ||
     p.includes("/test-reports/")
@@ -252,8 +253,25 @@ export async function GET(req: Request) {
   }
 
   // 4) If still not authed, only allow PUBLIC paths
-  if (!user && pathOptions.some((p) => isInternalPath(p))) {
+  const wantsInternal = pathOptions.some((p) => isInternalPath(p));
+  if (!user && wantsInternal) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // 5) Internal files are for Anchor staff only. Being signed in isn't enough:
+  //    an external rep with the path would otherwise open pricebooks, test
+  //    reports, fab sheets and accessory sheets. Same rule as everywhere else:
+  //    admin or anchor_rep in profiles.
+  if (user && wantsInternal) {
+    const { data: prof } = await supabaseAdmin
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+    const role = String((prof as { role?: string } | null)?.role || "");
+    if (role !== "admin" && role !== "anchor_rep") {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
   }
 
   // Fire-and-forget analytics: record that an authenticated user opened a doc.

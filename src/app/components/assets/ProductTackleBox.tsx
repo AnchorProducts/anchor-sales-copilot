@@ -134,7 +134,7 @@ const ASSET_CATEGORY_OPTIONS: { key: string; label: string }[] = [
 
 // Categories that are internal by definition. Picking one locks Visibility to
 // Internal — the upload route enforces the same rule server-side.
-const INTERNAL_ONLY_CATEGORIES = new Set(["internal_document", "fab_sheet"]);
+const INTERNAL_ONLY_CATEGORIES = new Set(["internal_document", "fab_sheet", "accessories"]);
 
 // Tabs that should only appear for internal users. Archive is here because
 // retired documents are for internal reference only — a customer-facing rep

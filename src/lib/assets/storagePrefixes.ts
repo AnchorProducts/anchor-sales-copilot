@@ -56,6 +56,8 @@ export function isFolderLike(path: string) {
 export function visibilityFromPath(path: string): "public" | "internal" {
   const p = String(path || "").toLowerCase();
   if (p.includes("/internal/") || p.startsWith("internal/")) return "internal";
+  // Accessory data sheets: staff only, kept in their own top-level folder.
+  if (p.startsWith("accessories-fastners/")) return "internal";
   if (p.includes("/pricebook/") || p.includes("/test/") || p.includes("/test-reports/")) return "internal";
   return "public";
 }

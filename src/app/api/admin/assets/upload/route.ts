@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
     // Internal documents and fab sheets are internal by definition, whatever
     // the client sent.
     const visibility =
-      archive || category === "internal_document" || category === "fab_sheet"
+      archive || category === "internal_document" || category === "fab_sheet" || category === "accessories"
         ? "internal"
         : String(body?.visibility || "public").trim();
 

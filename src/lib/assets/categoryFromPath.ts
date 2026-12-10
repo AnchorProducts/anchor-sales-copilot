@@ -31,6 +31,7 @@ export type AssetCategoryKey =
   | "presentations"
   | "case_studies"
   | "fab_sheet"
+  | "accessories"
   | "pictures";
 
 export function categoryKeyFromPath(path: string): AssetCategoryKey | null {
@@ -38,6 +39,7 @@ export function categoryKeyFromPath(path: string): AssetCategoryKey | null {
   const file = basename(p);
 
   if (file.startsWith("fab-sheet-")) return "fab_sheet";
+  if (p.startsWith("accessories-fastners/")) return "accessories";
 
   // Assembly and CAD — matched on their upload prefix before the substring rules
   // below, so "cad-install-detail.dwg" isn't filed as an install guide.

@@ -34,6 +34,7 @@ const KIND_LABELS: Record<AssetCategoryKey, string> = {
   case_studies: "Case Study",
   pictures: "Photo",
   fab_sheet: "Fab Sheet",
+  accessories: "Accessory Data Sheet",
 };
 
 // Kinds where a tackle box usually holds several different files, so the
@@ -170,6 +171,7 @@ function isInternalPath(path: string) {
   return (
     p.includes("/internal/") ||
     p.startsWith("internal/") ||
+    p.startsWith("accessories-fastners/") ||
     p.includes("/pricebook/") ||
     p.includes("/test/") ||
     p.includes("/test-reports/") ||

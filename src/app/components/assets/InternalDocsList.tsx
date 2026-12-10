@@ -182,6 +182,8 @@ export default function InternalDocsList({ productId }: { productId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId]);
 
+  const isAccessories = (product?.name || "").trim().toLowerCase() === "accessories";
+
   async function uploadPair(e: React.FormEvent) {
     e.preventDefault();
     setFormMsg(null);
@@ -351,7 +353,16 @@ export default function InternalDocsList({ productId }: { productId: string }) {
           </div>
         </section>
 
-        {isInternalUser && (
+        {/* Accessories fills itself from its storage folder, so it gets a note
+            instead of the rep-agreement upload form. */}
+        {isAccessories && (
+          <section className="rounded-3xl border border-black/10 bg-white p-5 text-sm text-[#76777B] shadow-sm">
+            Every accessory data sheet, internal only. New sheets show up here as soon as they&apos;re added to the{" "}
+            <span className="font-semibold text-black">accessories-fastners</span> folder in storage.
+          </section>
+        )}
+
+        {isInternalUser && !isAccessories && (
           <section className="rounded-3xl border border-black/10 bg-white p-5 shadow-sm">
             <div className="text-sm font-semibold text-black">Add rep agreement</div>
             <div className="mt-1 text-sm text-[#76777B]">

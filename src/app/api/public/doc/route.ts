@@ -34,6 +34,7 @@ function isInternalPath(path: string) {
   return (
     p.includes("/internal/") ||
     p.startsWith("internal/") ||
+    p.startsWith("accessories-fastners/") ||
     p.includes("/pricebook/") ||
     p.includes("/test/") ||
     p.includes("/test-reports/") ||
