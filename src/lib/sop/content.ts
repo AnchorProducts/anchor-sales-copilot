@@ -161,7 +161,7 @@ export const SOP_SECTIONS: SopSection[] = [
           "**Users** — make them an Admin if they need the console.",
           "**Notifications** — add them to every event they own.",
           "**Sales Reps** — if they carry a territory, add them with their states (and ZIP prefixes if a state is shared). Use the same email they sign in with.",
-          "**Manage tools → Showcase Stop** — assign them if they run showcase stops.",
+          "**Manage tools → Mobile Showcase** — assign them if they run showcase stops.",
           "**Portal Access** — add their email with the right level and team if they need the Anchor Internal Portal.",
           "Tell them to install the app on their phone and turn on notifications in Settings.",
         ],
@@ -222,7 +222,7 @@ export const SOP_SECTIONS: SopSection[] = [
           "**Site live** — releases **All Documents** and **Portal Access**. Off means hidden from everyone, admins included. **Take offline** asks you to confirm.",
           "**Admin Console tools** — a tile switched off is hidden from everyone else and shows **Inactive** to admins.",
           "**Sales rep tools** — separate **INTERNAL** and **EXTERNAL** switches per tool. Off removes the tile from reps' dashboards.",
-          "**Showcase Stop** — only named people get it: **Assign people** → search → tick names → **Done**. With nobody assigned it's hidden.",
+          "**Mobile Showcase** — only named people get it: **Assign people** → search → tick names → **Done**. With nobody assigned it's hidden.",
         ],
       },
       {
@@ -810,7 +810,7 @@ export const SOP_SECTIONS: SopSection[] = [
         bullets: [
           "**Resource Library**, **Open Copilot**, **Talk to a Rep or Request a Quote**, **Notable Project**, **Marketing Orders**.",
           "**Active Consults** — internal only.",
-          "**Showcase Stop** — only for people assigned in Manage tools.",
+          "**Mobile Showcase** — only for people assigned in Manage tools.",
           "**Rooftop Equipment Audit** — greyed out, \"Soon\".",
         ],
       },
@@ -940,7 +940,7 @@ export const SOP_SECTIONS: SopSection[] = [
   {
     id: "showcase",
     audience: "internal",
-    title: "Showcase Stop",
+    title: "Mobile Showcase",
     where: "/dashboard/showcase",
     href: "/dashboard/showcase",
     summary:
@@ -949,7 +949,7 @@ export const SOP_SECTIONS: SopSection[] = [
       {
         heading: "Give someone access",
         steps: [
-          "Admin → **Manage tools** → **Showcase Stop** → **Assign people**.",
+          "Admin → **Manage tools** → **Mobile Showcase** → **Assign people**.",
           "Make sure their email is also in **Portal Access**.",
         ],
       },

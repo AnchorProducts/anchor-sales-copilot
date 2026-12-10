@@ -79,23 +79,22 @@ export const SALES_TOOLS: SalesTool[] = [
     audiences: ["internal"],
   },
   {
-    // Filed from this app, reviewed and published on anchorp.com. Internal only:
-    // the showcase is driven by operations and the stops are filed by whoever is
-    // on the road with the truck.
+    // One tool for the people who run the truck: the showcase calendar (approve
+    // requests, move bookings, block out dates) and the stops + photos filed
+    // from the road for anchorp.com. Restricted to the named list.
     key: "showcase",
-    label: "Showcase Stop",
-    description: "Mobile showcase stops and photos from the road — add, update, and see what marketing published.",
-    icon: "camera",
+    label: "Mobile Showcase",
+    description: "Calendar, requests, and stops and photos from the road. Only for the people you assign.",
+    icon: "calendar",
     audiences: ["internal"],
     restricted: true,
   },
   {
-    // Everyone internal sees the calendar view-only and can request the truck.
-    // Editing (approve requests, move, block out, add, delete) is for Showcase
-    // Stop assignees and admins, enforced by /api/showcase-calendar.
+    // Everyone internal who ISN'T assigned to Mobile Showcase sees the calendar
+    // as a card on their dashboard, view-only, with a link to request the truck.
     key: "showcase-calendar",
-    label: "Showcase Calendar",
-    description: "Where the mobile showcase truck is booked. Request it; the showcase keeper approves.",
+    label: "Showcase Calendar card",
+    description: "The mobile showcase calendar on the dashboard of internal reps who aren't assigned to Mobile Showcase.",
     icon: "calendar",
     audiences: ["internal"],
   },

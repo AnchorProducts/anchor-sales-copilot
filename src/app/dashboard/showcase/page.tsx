@@ -1,48 +1,89 @@
 "use client";
 
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import ShowcaseHub from "@/app/components/showcase/ShowcaseHub";
-import { Card } from "@/app/components/ui/Card";
+import ShowcaseCalendar from "@/app/components/showcase/calendar/ShowcaseCalendar";
 import { ToolLoader } from "@/app/components/visuals/FeatureGraphic";
 import { AppNavbar } from "@/app/components/ui/AppNavbar";
-import { useTranslation } from "@/lib/i18n/useTranslation";
-import { useFormAccess } from "@/lib/role/useFormAccess";
+import { supabaseBrowser } from "@/lib/supabase/browser";
+import { useEffectiveRole } from "@/lib/role/viewAs";
 import { useToolAccess } from "@/lib/role/useToolAccess";
+import { useTranslation } from "@/lib/i18n/useTranslation";
 
 export const dynamic = "force-dynamic";
 
-export default function ShowcasePage() {
-  // Internal sales only — the mobile showcase is driven by operations and the
-  // stops are filed by whoever is on the road. Admins must "View app as" an
-  // internal rep to preview, the same as every other submission form.
-  const { ready } = useFormAccess("sales");
-  // The showcase is a named list, not a role. The API routes enforce this too —
-  // this only decides what the page renders.
-  const { grants, ready: grantsReady } = useToolAccess();
-  const { t } = useTranslation();
+/* ============================================================================
+ * The mobile showcase: one page, two halves.
+ *
+ *   Calendar — where the truck is booked. Every internal user can open it
+ *              (view-only, plus "Request the showcase"); Showcase Stop
+ *              assignees and admins edit it. The API decides who edits.
+ *   Stops    — filing stops and photos from the road for anchorp.com. Only for
+ *              the people on the Showcase Stop list; the API routes enforce it.
+ *
+ * Internal users who aren't on the list mostly see the calendar on their
+ * dashboard; this page is where that card leads.
+ * ==========================================================================*/
 
-  const allowed = grants.has("showcase");
+export default function ShowcasePage() {
+  return (
+    <Suspense fallback={null}>
+      <ShowcaseInner />
+    </Suspense>
+  );
+}
+
+function ShowcaseInner() {
+  const router = useRouter();
+  const supabase = useMemo(() => supabaseBrowser(), []);
+  const { t } = useTranslation();
+  const { grants, ready: grantsReady } = useToolAccess();
+
+  const [actualRole, setActualRole] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data } = await supabase.auth.getUser();
+      if (!alive) return;
+      if (!data.user) {
+        router.replace("/");
+        return;
+      }
+      const { data: prof } = await supabase.from("profiles").select("role").eq("id", data.user.id).maybeSingle();
+      if (!alive) return;
+      setActualRole(String((prof as { role?: string } | null)?.role || ""));
+      setLoaded(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [router, supabase]);
+
+  const effectiveRole = useEffectiveRole(actualRole);
+  const allowed = effectiveRole === "admin" || effectiveRole === "anchor_rep";
+
+  useEffect(() => {
+    if (loaded && !allowed) router.replace("/dashboard");
+  }, [loaded, allowed, router]);
+
+  const onList = grants.has("showcase");
 
   return (
     <main className="ds-page">
       <AppNavbar
-        title="Showcase Stop"
-        subtitle="Stops and photos from the road"
-        menuItems={[
-          { label: t("dashboard"), href: "/dashboard" },
-          { label: "Showcase Calendar", href: "/dashboard/showcase-calendar" },
-        ]}
+        title="Mobile Showcase"
+        subtitle={onList ? "Calendar, stops and photos from the road" : "Where the showcase truck is booked"}
+        menuItems={[{ label: t("dashboard"), href: "/dashboard" }]}
       />
 
-      <div className="mx-auto max-w-3xl px-5 py-6">
-        {!ready || !grantsReady ? (
+      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-5">
+        {!loaded || !allowed || !grantsReady ? (
           <ToolLoader feature="notable" label={t("loading")} />
-        ) : allowed ? (
-          <ShowcaseHub />
         ) : (
-          <Card className="border-[var(--anchor-deep)]/25 bg-[var(--anchor-mint)] p-5 text-sm text-[var(--anchor-deep)]">
-            You&rsquo;re not assigned to the mobile showcase. An admin can add you in Admin
-            Console → Manage Tools.
-          </Card>
+          <ShowcaseCalendar stops={onList ? <ShowcaseHub /> : undefined} />
         )}
       </div>
     </main>

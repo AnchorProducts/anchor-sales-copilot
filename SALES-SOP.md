@@ -19,7 +19,7 @@ Six tools on your dashboard, plus four supporting pages. In one sentence each:
 | **Active Consults** | Triage the consults external reps submit in your region |
 | **Notable Projects** | Log an installation worth showing off |
 | **Marketing Orders** | Order samples, printables, swag, and collateral |
-| **Showcase Stop** *(assigned only)* | File a mobile showcase stop from the road — where it went, what happened, a photo |
+| **Mobile Showcase** *(assigned only)* | File a mobile showcase stop from the road — where it went, what happened, a photo |
 
 Plus: **Marketing Inventory** (see stock, check out tradeshow gear), **Support** (get help from an admin), **Settings** (your territory and notifications), and **FAQ**.
 
@@ -210,13 +210,15 @@ There's a QR code at the marketing aisle. Scan it, and you can self-report what 
 
 ---
 
-### 8.5 Showcase Stop — only if you're assigned
+### 8.5 Mobile Showcase — only if you're assigned
 
 **This tile is a named list, not a role.** An admin assigns specific people to it in Manage Tools, and if you're not one of them you won't see it at all — that's normal, not a fault. It's for whoever is actually on the road with the mobile showcase.
 
-If you are on the list, `/dashboard/showcase` is the showcase's home page. What's on it depends on whether you keep the schedule.
+If you are on the list, `/dashboard/showcase` is the showcase's home page, with three tabs: **Calendar** (where the truck is booked: add bookings, move them, block out dates), **Requests** (approve or decline requests from reps and from the website, which puts them on the calendar), and **Stops & photos** (below). What's on Stops & photos depends on whether you keep the schedule.
 
-**Adding a stop:** tap **+ Add a stop**.
+**Not on the list?** You still see the showcase calendar as a card on your dashboard, with **Request the showcase** to ask for the truck at a customer, yard or event. You get a notification when it's approved or declined.
+
+**Adding a stop:** on **Stops & photos**, tap **+ Add a stop**.
 
 - **Date** — defaults to today, because most stops are filed the day they happen
 - **City** and **Event** — both required
@@ -290,7 +292,7 @@ Not on your dashboard — don't go looking, and don't promise it to a customer.
 |---|---|
 | **Rooftop Equipment Audit** (the OSHA-guided assessment) | Switched off for everyone. The tile may show as "Coming soon." |
 | **Commission Claim** | External partner reps only, and only when an admin has enabled it per-person. Internal Anchor sales don't file these. |
-| **Showcase Stop**, if it isn't on your dashboard | It's assigned per person. If you're taking the showcase out, ask an admin to add you in Manage Tools. |
+| **Mobile Showcase**, if it isn't on your dashboard | It's assigned per person. If you're taking the showcase out, ask an admin to add you in Manage Tools. |
 | **Pitch to Marketing** | Built but not released yet |
 | **All Documents** (the flat library index) | Built but not released yet |
 
@@ -309,7 +311,7 @@ If a tool you expect is missing, an admin can check its switch in Manage Tools. 
 | "Push notifications don't arrive" | On iPhone, push only works from the home-screen app. Re-install it, re-enable in Settings, send a test. Emails arrive either way. |
 | "My upload fails on a big file" | Large files can fail on upload. File a Support request with the file size. |
 | "The link I sent shows different content" | That's correct — library links are stable and serve the current version of a replaced document. |
-| "I don't see the Showcase Stop tile" | It's assigned per person. Ask an admin to add you — admins don't see it by default either. |
+| "I don't see the Mobile Showcase tile" | It's assigned per person. Ask an admin to add you — admins don't see it by default either. |
 | "The Copilot gave me a bad answer" | Tap **Needs correction** and say what's right. That's the fix, and it's on you to report it. |
 
 ---

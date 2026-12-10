@@ -40,7 +40,7 @@ So the portal's own signed-in session client can read it directly. No service ro
 
 ## What not to do
 
-- **Don't write.** There are no write policies. Edits go through the sales app (`/dashboard/showcase-calendar`), which checks that the caller is the keeper (Showcase Stop assignee or admin).
+- **Don't write.** There are no write policies. Edits go through the sales app (`/dashboard/showcase`), which checks that the caller is the keeper (Showcase Stop assignee or admin).
 - This is **not** `site_showcase_stop`. The public schedule and marketing's publish flow are unchanged.
 
 ## Optional: a date on the public request form
@@ -49,4 +49,4 @@ The `mobile-showcase` form has no date field today, so Warren picks one when he 
 
 ## Suggested UI
 
-A month grid (Sun–Sat, 6 rows) with green bars for bookings and grey hatched days for blockouts, plus a "Coming up" list. Match `/dashboard/showcase-calendar` in the app. A link to it ("Request or manage in the Anchor app") is enough for anyone who needs to act.
+A month grid (Sun–Sat, 6 rows) with green bars for bookings and grey hatched days for blockouts, plus a "Coming up" list. Match the calendar on `/dashboard/showcase` in the app. A link to it ("Request or manage in the Anchor app") is enough for anyone who needs to act.

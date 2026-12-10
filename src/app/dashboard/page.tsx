@@ -11,6 +11,7 @@ import { FeatureGraphic, ToolLoader } from "@/app/components/visuals/FeatureGrap
 import { salesToolKey, HERO_FEATURE_TO_TOOL_KEY, type SalesAudience } from "@/lib/salesTools";
 import { isRestrictedTool } from "@/lib/toolAccess";
 import { useToolAccess } from "@/lib/role/useToolAccess";
+import ShowcaseCalendarCard from "@/app/components/showcase/calendar/ShowcaseCalendarCard";
 import { isInternalEmail } from "@/lib/auth/internalEmail";
 
 type SearchProductRow = {
@@ -567,7 +568,7 @@ export default function DashboardPage() {
   // For UI gating use the effective role so admins can preview each view.
   // `role` (actual) still drives data fetches/sign-out elsewhere.
   const effectiveRole = useEffectiveRole(role);
-  const { grants: toolGrants } = useToolAccess();
+  const { grants: toolGrants, ready: grantsReady } = useToolAccess();
   const isExternal = effectiveRole === "external_rep";
   const isAdmin = effectiveRole === "admin";
   const isInternal = effectiveRole === "admin" || effectiveRole === "anchor_rep";
@@ -695,8 +696,10 @@ export default function DashboardPage() {
       actions.push({ key: "consults", href: "/dashboard/opportunities", label: "Active Consults", desc: "Triage rooftop equipment consults submitted by external reps in your region.", icon: "clipboard", badge: "Triage" });
       // Filed here, published on anchorp.com. Internal only — external partner
       // reps have nothing to do with the showcase schedule.
-      actions.push({ key: "showcase-calendar", href: "/dashboard/showcase-calendar", label: "Showcase Calendar", desc: "Where the mobile showcase truck is booked. Request it for a customer or event.", icon: "calendar", badge: "Showcase" });
-      actions.push({ key: "showcase", href: "/dashboard/showcase", label: "Showcase Stop", desc: "Mobile showcase stops and photos from the road — add, update, and see what marketing published.", icon: "camera", badge: "Showcase" });
+      // Calendar and stops in one place, for the people on the Showcase Stop
+      // list (isSalesToolHidden drops it for everyone else). Everyone else
+      // internal gets the calendar as a card under Quick Actions instead.
+      actions.push({ key: "showcase", href: "/dashboard/showcase", label: "Mobile Showcase", desc: "The showcase calendar and requests, plus stops and photos from the road.", icon: "calendar", badge: "Showcase" });
     }
   } else {
     if (heroLink !== "/chat") {
@@ -709,7 +712,9 @@ export default function DashboardPage() {
       // commission) are intentionally hidden — open them via "View app as".
       actions.push({ key: "consults",   href: "/dashboard/opportunities",      label: "Active Consults",      desc: "Triage rooftop equipment consults submitted by external reps.", icon: "clipboard", badge: "Triage" });
       actions.push({ key: "admin",      href: "/admin",                        label: "Admin Console",        desc: "Configure sales reps, view user activity, projects, claims, and assessments.", icon: "shield", badge: "Admin" });
-      actions.push({ key: "showcase-calendar", href: "/dashboard/showcase-calendar", label: "Showcase Calendar", desc: "Approve showcase requests, move bookings, and block out dates.", icon: "calendar", badge: "Showcase" });
+      if (toolGrants.has("showcase")) {
+        actions.push({ key: "showcase", href: "/dashboard/showcase", label: "Mobile Showcase", desc: "The showcase calendar and requests, plus stops and photos from the road.", icon: "calendar", badge: "Showcase" });
+      }
       actions.push({ key: "reports",    href: "/admin/rooftop-reports",        label: "Assessment Reports",   desc: "Review submitted rooftop equipment audits.", icon: "clipboard", badge: "Reports" });
     }
   }
@@ -731,6 +736,17 @@ export default function DashboardPage() {
       if (featureKey === resolvedFeature) actions.splice(i, 1);
     }
   }
+
+  // The showcase calendar card: every internal user NOT on the Showcase Stop
+  // list (they have the Mobile Showcase tile). Waits for grants so it doesn't
+  // flash in for someone about to get the tile. Admins can switch it off for
+  // internal reps in Manage Tools (showcase-calendar).
+  const showCalendarCard =
+    roleReady &&
+    isInternal &&
+    grantsReady &&
+    !toolGrants.has("showcase") &&
+    !(viewerIsSales && hiddenSalesKeys.has(salesToolKey("internal", "showcase-calendar")));
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -953,6 +969,8 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {showCalendarCard && <ShowcaseCalendarCard />}
+
         {/* ── Stat icon buttons (below Quick Actions) ────────────────────── */}
         {stats.length > 0 && (
         <div data-tutorial="stat-buttons" className="grid grid-cols-2 gap-4">
@@ -1157,6 +1175,8 @@ export default function DashboardPage() {
                 })()}
               </div>
             </div>
+
+            {showCalendarCard && <ShowcaseCalendarCard className="mt-5" />}
 
             {/* Stat icon buttons (below Quick Actions) */}
             {stats.length > 0 && (

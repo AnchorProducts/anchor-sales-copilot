@@ -13,7 +13,7 @@ Section 2–5 is setup and the three things that break most often. Section 6 is 
 
 **Active is a live setting, not a fact about this document.** Every tool below is on because a row in `admin_tools` says so (or because no row exists — see Section 5). If someone flips a switch in **Manage Tools**, this document goes stale in that one spot. Re-check `/admin/tools` before you trust a "this is active" claim here.
 
-**Active as of 2026-09-08:** 14 of the 16 admin console tools are switched on, and 13 of them actually appear on the console — Portal Access is one of the 14 but stays hidden while `site_live` is off. Plus Manage Tools and Contacts, which are always reachable. On the rep side, 7 of the 8 sales tools offered to internal reps are on, and 5 of the 7 offered to external reps. One of those internal tools — **Showcase Stop** — is additionally restricted to a named list of people (Section 6.15).
+**Active as of 2026-09-08:** 14 of the 16 admin console tools are switched on, and 13 of them actually appear on the console — Portal Access is one of the 14 but stays hidden while `site_live` is off. Plus Manage Tools and Contacts, which are always reachable. On the rep side, 7 of the 8 sales tools offered to internal reps are on, and 5 of the 7 offered to external reps. One of those internal tools — **Mobile Showcase** — is additionally restricted to a named list of people (Section 6.15).
 
 ---
 
@@ -129,7 +129,7 @@ Deactivating an admin tile **removes it from the console**; it is not shown grey
 
 A handful of tools are narrower than a whole audience. They live in a separate table, `tool_user_access`, and **both gates have to pass**: the audience switch decides whether the tool exists at all, and the named list decides who on that side of the app can see or open it.
 
-In Manage Tools these carry an **Assigned** badge and a "Who can use it" section under the audience switches. Today exactly one tool works this way: **Showcase Stop**.
+In Manage Tools these carry an **Assigned** badge and a "Who can use it" section under the audience switches. Today exactly one tool works this way: **Mobile Showcase**.
 
 Two consequences worth holding on to:
 
@@ -242,7 +242,7 @@ Submitted notable installations — photos plus a short writeup from the rep. Th
 ### 6.9 Marketing Admin Center — `/admin/marketing`
 *Badge: Config*
 
-Two tabs today: **Orders** and **Inventory**. (A third, Submissions, appears only when `site_live` is on.) The tab is in the URL, so views are shareable.
+Tabs: **Orders**, **Inventory**, and, for admins only, **Aisle approvals**. (Submissions appears only when `site_live` is on.) The tab is in the URL, so views are shareable.
 
 #### Orders
 
@@ -251,6 +251,8 @@ The progress path is **new → processing → shipped → fulfilled**. **Cancell
 Each order carries an activity trail and a chat thread, so the conversation with the requesting rep lives on the order instead of in email. Every status change fires `marketing_order_status`.
 
 Orders route to the region manager, not the inside rep — Section 4.
+
+**Stock comes off at the aisle, not at fulfilment.** Moving an order to shipped or fulfilled no longer asks which inventory it used. It shows **Pulled from the marketing aisle**: what was taken against this order from a group QR code, by whom, and when. Each of those pickups is also a line on the order's activity trail. "Nothing has been pulled for this order yet" means nobody picked this order at the aisle.
 
 #### Inventory
 
@@ -271,7 +273,14 @@ Tradeshow items are **not orderable**. That stock goes out for an event and come
 
 A public, no-login QR at `/grab/<token>` lets anyone standing at the marketing aisle self-report what they took. It is a cart: name and email once, then a quantity on any number of items. The name and email are remembered on that device for next time.
 
-Each pickup decrements stock automatically and fires `inventory_grab` with the person, item, and quantity.
+**Group QR codes** (the whole-aisle code and the per-category codes) ask **"Which order are you fulfilling?"** after Take. The list shows every open order: new, processing or delayed, not waiting on marketing's approval, and not a custom or OEM order.
+
+- **Picking an order** takes the stock off immediately and records it against that order. `inventory_grab` fires, naming the order.
+- **"No order? Get your checkout approved"** needs a short reason. Nothing comes off the shelf. Every admin gets a push and an email, and **one admin approving is enough**: **Marketing Admin Center → Aisle approvals**. Approving takes the stock and the person's phone, which is waiting, says "Approved — take your items". Denying (with an optional note they see) tells them to leave it. They can cancel while it waits.
+
+**Per-item sample QR codes** are unchanged: one item, taken directly, no order question.
+
+> **Database step:** run `supabase/migrations/20261210_000002_aisle_order_pickups.sql` once in the Supabase SQL editor. Until then, every group-QR take and checkout request fails.
 
 > The QR needs a public, non-SSO domain to work. If scanning it lands people on a login screen, the token is fine — the domain is wrong.
 
@@ -325,7 +334,7 @@ Saves are optimistic and roll back with an error banner if the write fails. If a
 
 The mobile showcase is the truck that goes out to yards and events. Whoever is driving it photographs each stop and files it from their phone; **marketing publishes or declines it on anchorp.com**, and the public schedule only ever shows published stops. Nothing a rep files goes live on its own.
 
-**Your job is the list.** Manage Tools → Sales rep tools → Showcase Stop → **Assign people**. Only the people you name there see the tile or can open the page, and the API refuses everyone else — knowing the URL is not enough.
+**Your job is the list.** Manage Tools → Sales rep tools → Mobile Showcase → **Assign people**. Only the people you name there see the tile or can open the page, and the API refuses everyone else — knowing the URL is not enough.
 
 Keep the list short. This is one or two people who are actually on the road, not a team.
 
@@ -345,16 +354,17 @@ Keepers can't publish, and there's no publish button anywhere in the app. Saving
 
 > **Second gate:** the person also has to be an authorized portal user for the website to accept their submission. See Portal Access — which is itself behind `site_live` (Section 5), so that list can't be managed in-app today.
 
-#### Showcase Calendar — `/dashboard/showcase-calendar`
+#### The calendar — `/dashboard/showcase`
 
 The internal calendar of where the truck is booked. It's separate from the public schedule above: nothing on it goes to anchorp.com.
 
-- **Who edits:** everyone on the Showcase Stop list (Warren), plus admins. They approve or decline requests, add bookings, move entries (change the dates, or drag to another day on a computer), block out dates, and delete entries.
-- **Who views:** every internal user, view-only, from the **Showcase Calendar** tile. Instead of the Requests queue they get a **Request the showcase** form. The Anchor Internal Portal reads the same data (`showcase_calendar_feed`). The portal page itself is built in the website repo, see `docs/showcase-calendar-portal.md`.
+- **Who edits:** everyone on the Mobile Showcase list (Warren), plus admins. They approve or decline requests, add bookings, move entries (change the dates, or drag to another day on a computer), block out dates, and delete entries.
+- **One page, one tool.** For people on the Mobile Showcase list, the **Mobile Showcase** tile opens Calendar, Requests, and Stops & photos together.
+- **Who views:** every other internal user sees the calendar as a **card on their dashboard**: this month, what's coming up, and links to the full calendar (view-only) and the request form. You can hide that card for internal reps with **Showcase Calendar card** in Manage Tools. Instead of the Requests queue they get a **Request the showcase** form. The Anchor Internal Portal reads the same data (`showcase_calendar_feed`). The portal page itself is built in the website repo, see `docs/showcase-calendar-portal.md`.
 - **Requests come from two places.** Internal requests are sent from the app. External requests come from the anchorp.com `mobile-showcase` form and are pulled into the queue whenever Warren opens it. The website form has no date field, so Warren picks the date when he approves.
 - **Approving puts a booking on the calendar.** A booking can't share a day with a blockout: move or remove the blockout first. Two bookings on one day are allowed, and the screen points them out.
 - **Deleting a booking that came from a request** puts that request back in Pending, so it isn't lost.
-- **Notifications:** Showcase Stop assignees get a push for every new internal request. To notify anyone else, assign them to **Mobile showcase request** in `/admin/notifications`. An internal requester gets a push when their request is approved or declined.
+- **Notifications:** Mobile Showcase assignees get a push for every new internal request. To notify anyone else, assign them to **Mobile showcase request** in `/admin/notifications`. An internal requester gets a push when their request is approved or declined.
 
 > **Database step:** run `supabase/migrations/20261210_000001_showcase_calendar.sql` once in the Supabase SQL editor. Until then, the calendar page shows "Couldn't load the calendar."
 
@@ -406,7 +416,7 @@ Manufacturer reps and independent consultants. Reachable from the Analytics navb
 1. Users → change their role or clear their access.
 2. Notifications → remove them from every event and region tool. **Do this second and do not skip it** — an assignment on a departed user's account is a notification going nowhere.
 3. Sales Reps → remove or replace them, and reassign their region's manager.
-4. Manage Tools → take them off any **Assigned** tool (Showcase Stop) and name their replacement, or the truck goes out with nobody able to file a stop.
+4. Manage Tools → take them off any **Assigned** tool (Mobile Showcase) and name their replacement, or the truck goes out with nobody able to file a stop.
 5. Reassign their open consults, intakes, and support threads.
 
 ---
@@ -445,7 +455,7 @@ Work down this list in order. The first four cover most of it.
 8. **"My photo isn't in the library."** It's in Asset Reviews, pending.
 9. **"The QR sends me to a login page."** The QR is on the wrong (SSO) domain.
 10. **"The tile disappeared."** `/admin/tools` — somebody deactivated it, or it's behind `site_live`.
-11. **"I can't see Showcase Stop."** It's an assigned tool: they're not on the list. Manage Tools → Showcase Stop → Assign people. This applies to admins too — there's no bypass.
+11. **"I can't see Mobile Showcase."** It's an assigned tool: they're not on the list. Manage Tools → Mobile Showcase → Assign people. This applies to admins too — there's no bypass.
 
 ---
 

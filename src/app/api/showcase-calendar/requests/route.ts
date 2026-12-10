@@ -89,7 +89,7 @@ export async function POST(req: Request) {
     body: `${requestTitle(r)} · ${place(r) || "—"} · ${formatRange(r.preferred_date!, r.preferred_date!)}${
       caller.name ? ` — from ${caller.name}` : ""
     }`,
-    url: "/dashboard/showcase-calendar?tab=requests",
+    url: "/dashboard/showcase?tab=requests",
     tag: `showcase-request-${r.id}`,
   });
 
@@ -192,7 +192,7 @@ export async function PATCH(req: Request) {
         action === "approve"
           ? `${requestTitle(request)} is on the calendar for ${formatRange(start, end)}.`
           : `${requestTitle(request)}${notes(body.note) ? ` — ${notes(body.note)}` : ""}`,
-      url: "/dashboard/showcase-calendar?tab=requests",
+      url: "/dashboard/showcase?tab=requests",
       tag: `showcase-request-${id}`,
     }).catch(() => 0);
   }
