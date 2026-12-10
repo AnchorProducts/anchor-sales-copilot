@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import ShowcaseHub from "@/app/components/showcase/ShowcaseHub";
+import ShowcasePhotos from "@/app/components/showcase/ShowcasePhotos";
 import ShowcaseCalendar from "@/app/components/showcase/calendar/ShowcaseCalendar";
 import { ToolLoader } from "@/app/components/visuals/FeatureGraphic";
 import { AppNavbar } from "@/app/components/ui/AppNavbar";
@@ -75,7 +75,7 @@ function ShowcaseInner() {
     <main className="ds-page">
       <AppNavbar
         title="Mobile Showcase"
-        subtitle={onList ? "Calendar, stops and photos from the road" : "Where the showcase truck is booked"}
+        subtitle={onList ? "Calendar, requests and photos from the road" : "Where the showcase truck is booked"}
         menuItems={[{ label: t("dashboard"), href: "/dashboard" }]}
       />
 
@@ -83,7 +83,7 @@ function ShowcaseInner() {
         {!loaded || !allowed || !grantsReady ? (
           <ToolLoader feature="notable" label={t("loading")} />
         ) : (
-          <ShowcaseCalendar stops={onList ? <ShowcaseHub /> : undefined} />
+          <ShowcaseCalendar photos={onList ? <ShowcasePhotos /> : undefined} />
         )}
       </div>
     </main>

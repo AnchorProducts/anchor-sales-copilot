@@ -32,7 +32,7 @@ export const dynamic = "force-dynamic";
  * the blockout first. Two bookings on one day are allowed (two yards in one
  * town), and the page points it out. */
 
-const COLUMNS = "id,kind,title,start_date,end_date,city,state,notes,request_id,updated_at";
+const COLUMNS = "id,kind,title,start_date,end_date,city,state,notes,request_id,site_stop_id,updated_at";
 
 export async function GET(req: Request) {
   const caller = await calendarCaller();

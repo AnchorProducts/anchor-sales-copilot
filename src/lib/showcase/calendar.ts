@@ -19,6 +19,8 @@ export type CalendarEvent = {
   state: string | null;
   notes: string | null;
   request_id: string | null;
+  /** The anchorp.com stop this booking's photos are filed on, once it has any. */
+  site_stop_id: string | null;
   updated_at: string;
 };
 

@@ -39,18 +39,18 @@ import {
  * only draws what it's told.
  * ==========================================================================*/
 
-type Tab = "calendar" | "requests" | "stops";
+type Tab = "calendar" | "requests" | "photos";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PER_CELL = 3;
 
-export default function ShowcaseCalendar({ stops }: { stops?: ReactNode }) {
+export default function ShowcaseCalendar({ photos }: { photos?: ReactNode }) {
   const router = useRouter();
   const params = useSearchParams();
-  // `stops` is the Showcase Stop half of the page, for the people on that list:
-  // a third tab here rather than a second tab bar above this one.
+  // `photos` is the photo half of the page, for the people on the Mobile
+  // Showcase list: a third tab here rather than a second tab bar above this one.
   const asked = params.get("tab");
-  const tab: Tab = asked === "requests" ? "requests" : asked === "stops" && stops ? "stops" : "calendar";
+  const tab: Tab = asked === "requests" ? "requests" : asked === "photos" && photos ? "photos" : "calendar";
   const setTab = (t: Tab) => router.replace(t === "calendar" ? "?" : `?tab=${t}`, { scroll: false });
 
   const todayYmd = today();
@@ -204,14 +204,14 @@ export default function ShowcaseCalendar({ stops }: { stops?: ReactNode }) {
         options={[
           { value: "calendar", label: "Calendar" },
           { value: "requests", label: canEdit ? `Requests${pending ? ` (${pending})` : ""}` : "Request the showcase" },
-          ...(stops ? [{ value: "stops" as const, label: "Stops & photos" }] : []),
+          ...(photos ? [{ value: "photos" as const, label: "Photos" }] : []),
         ]}
       />
 
       {error && <Alert tone="error">{error}</Alert>}
 
-      {tab === "stops" ? (
-        stops
+      {tab === "photos" ? (
+        photos
       ) : tab === "requests" ? (
         canEdit ? (
           <RequestsPanel requests={requests} events={list} onChanged={done} />

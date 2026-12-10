@@ -68,18 +68,6 @@ export type ScheduleStop = {
   photos: StopPhoto[];
 };
 
-/** Pending, filed by somebody else, and nobody has approved or denied it yet. */
-export function awaitsKeeper(item: { status: StopStatus; mine: boolean; keeperReview?: KeeperReview | null }) {
-  return item.status === "pending" && !item.mine && !item.keeperReview;
-}
-
-/** How many things on this stop are waiting for the keeper's approve / deny. */
-export function toReview(stop: ScheduleStop): number {
-  return (awaitsKeeper(stop) ? 1 : 0) + stop.photos.filter(awaitsKeeper).length;
-}
-
-export const MAX_TEXT = 200;
-export const MAX_NOTE = 1000;
 /** Per filing or per add — the website refuses more in one request. */
 export const MAX_PHOTOS = 10;
 
@@ -107,24 +95,6 @@ export function photoSummary(photos: StopPhoto[]): string {
   return `${photos.length} photo${photos.length === 1 ? "" : "s"}: ${parts.join(" · ")}`;
 }
 
-/** A past stop on the site with nothing from the day, live or on its way. */
-export function needsPhotos(stop: ScheduleStop, day: string): boolean {
-  return (
-    stop.date < day &&
-    stop.status === "published" &&
-    !stop.photos.some((p) => p.status !== "declined")
-  );
-}
-
-/** The picture a stop is shown with: a live one, else one in review. */
-export function coverUrl(photos: StopPhoto[]): string | null {
-  return (
-    photos.find((p) => p.status === "published" && p.url)?.url ??
-    photos.find((p) => p.status === "pending" && p.url)?.url ??
-    null
-  );
-}
-
 /** `code` on the 403 from our own assigned-list gate (src/lib/showcase/portal.ts),
  *  so it can't be mistaken for the website's "doesn't keep the schedule". */
 export const NOT_ASSIGNED = "not_assigned";
@@ -142,18 +112,6 @@ export function today(): string {
   const now = new Date();
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 10);
-}
-
-/** "2026-09-14" → "Mon, Sep 14, 2026", read as a calendar day, not UTC midnight. */
-export function formatDay(ymd: string): string {
-  const [y, m, d] = ymd.split("-").map(Number);
-  if (!y || !m || !d) return ymd;
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 /** The website's errors are terse and lower-case ("that stop is no longer there"). */
