@@ -90,6 +90,16 @@ export const SALES_TOOLS: SalesTool[] = [
     restricted: true,
   },
   {
+    // Everyone internal sees the calendar view-only and can request the truck.
+    // Editing (approve requests, move, block out, add, delete) is for Showcase
+    // Stop assignees and admins, enforced by /api/showcase-calendar.
+    key: "showcase-calendar",
+    label: "Showcase Calendar",
+    description: "Where the mobile showcase truck is booked. Request it; the showcase keeper approves.",
+    icon: "calendar",
+    audiences: ["internal"],
+  },
+  {
     key: "marketing-orders",
     label: "Marketing Orders",
     description: "Order samples, printables, swag, and other marketing collateral.",

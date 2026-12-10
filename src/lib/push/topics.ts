@@ -73,6 +73,13 @@ export const NOTIFICATION_TOOLS: NotificationTool[] = [
     label: "Rooftop Equipment Intake (FM)",
     description: "A Rooftop Equipment Intake (FM form) is submitted for review.",
   },
+  {
+    // Whoever holds the Showcase Stop grant is notified regardless; this is for
+    // anyone else who should hear about new requests.
+    key: "showcase_request",
+    label: "Mobile showcase request",
+    description: "An Anchor rep asks for the mobile showcase truck. Showcase Stop assignees are always notified.",
+  },
 ];
 
 export const NOTIFICATION_TOOL_KEYS = NOTIFICATION_TOOLS.map((t) => t.key);

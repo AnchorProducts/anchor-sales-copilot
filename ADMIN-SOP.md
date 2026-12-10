@@ -345,6 +345,19 @@ Keepers can't publish, and there's no publish button anywhere in the app. Saving
 
 > **Second gate:** the person also has to be an authorized portal user for the website to accept their submission. See Portal Access — which is itself behind `site_live` (Section 5), so that list can't be managed in-app today.
 
+#### Showcase Calendar — `/dashboard/showcase-calendar`
+
+The internal calendar of where the truck is booked. It's separate from the public schedule above: nothing on it goes to anchorp.com.
+
+- **Who edits:** everyone on the Showcase Stop list (Warren), plus admins. They approve or decline requests, add bookings, move entries (change the dates, or drag to another day on a computer), block out dates, and delete entries.
+- **Who views:** every internal user, view-only, from the **Showcase Calendar** tile. Instead of the Requests queue they get a **Request the showcase** form. The Anchor Internal Portal reads the same data (`showcase_calendar_feed`). The portal page itself is built in the website repo, see `docs/showcase-calendar-portal.md`.
+- **Requests come from two places.** Internal requests are sent from the app. External requests come from the anchorp.com `mobile-showcase` form and are pulled into the queue whenever Warren opens it. The website form has no date field, so Warren picks the date when he approves.
+- **Approving puts a booking on the calendar.** A booking can't share a day with a blockout: move or remove the blockout first. Two bookings on one day are allowed, and the screen points them out.
+- **Deleting a booking that came from a request** puts that request back in Pending, so it isn't lost.
+- **Notifications:** Showcase Stop assignees get a push for every new internal request. To notify anyone else, assign them to **Mobile showcase request** in `/admin/notifications`. An internal requester gets a push when their request is approved or declined.
+
+> **Database step:** run `supabase/migrations/20261210_000001_showcase_calendar.sql` once in the Supabase SQL editor. Until then, the calendar page shows "Couldn't load the calendar."
+
 ### 6.16 Contacts — `/admin/manufacturer-contacts`
 
 Manufacturer reps and independent consultants. Reachable from the Analytics navbar. This is where the commission tag on non-app contacts lives.

@@ -27,7 +27,10 @@ export default function ShowcasePage() {
       <AppNavbar
         title="Showcase Stop"
         subtitle="Stops and photos from the road"
-        menuItems={[{ label: t("dashboard"), href: "/dashboard" }]}
+        menuItems={[
+          { label: t("dashboard"), href: "/dashboard" },
+          { label: "Showcase Calendar", href: "/dashboard/showcase-calendar" },
+        ]}
       />
 
       <div className="mx-auto max-w-3xl px-5 py-6">
