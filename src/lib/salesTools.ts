@@ -113,6 +113,15 @@ export const SALES_TOOLS: SalesTool[] = [
     tagOnly: true,
   },
   {
+    // Anchor's ready-made LinkedIn / Facebook posts, read from the library
+    // marketing manages on anchorp.com. Internal only (the API enforces it).
+    key: "social",
+    label: "Social Library",
+    description: "Ready-made LinkedIn and Facebook posts to share from your own profile, tagged with your name.",
+    icon: "image",
+    audiences: ["internal"],
+  },
+  {
     key: "marketing-orders",
     label: "Marketing Orders",
     description: "Order samples, printables, swag, and other marketing collateral.",

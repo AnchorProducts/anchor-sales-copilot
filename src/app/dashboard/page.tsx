@@ -52,7 +52,7 @@ export const dynamic = "force-dynamic";
 type IconName =
   | "search" | "more" | "right" | "grid" | "trendUp" | "trendDown"
   | "sparkles" | "library" | "phone" | "clipboard" | "wallet" | "shield"
-  | "settings" | "rocket" | "camera" | "logout" | "user" | "package" | "calendar";
+  | "settings" | "rocket" | "camera" | "logout" | "user" | "package" | "calendar" | "share";
 
 function Icon({ name, className = "h-5 w-5", strokeWidth = 2 }: { name: IconName; className?: string; strokeWidth?: number }) {
   const c = { fill: "none", stroke: "currentColor", strokeWidth, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
@@ -75,6 +75,7 @@ function Icon({ name, className = "h-5 w-5", strokeWidth = 2 }: { name: IconName
     case "camera":   return (<svg viewBox="0 0 24 24" className={className} {...c}><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>);
     case "logout":   return (<svg viewBox="0 0 24 24" className={className} {...c}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>);
     case "user":     return (<svg viewBox="0 0 24 24" className={className} {...c}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>);
+    case "share":    return (<svg viewBox="0 0 24 24" className={className} {...c}><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>);
     case "package":  return (<svg viewBox="0 0 24 24" className={className} {...c}><path d="M16.5 9.4 7.5 4.21"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.27 6.96 8.73 5.05 8.73-5.05"/><path d="M12 22.08V12"/></svg>);
   }
 }
@@ -700,6 +701,7 @@ export default function DashboardPage() {
       // list (isSalesToolHidden drops it for everyone else). Everyone else
       // internal gets the calendar as a card under Quick Actions instead.
       actions.push({ key: "showcase", href: "/dashboard/showcase", label: "Mobile Showcase", desc: "The showcase calendar and requests, plus stops and photos from the road.", icon: "calendar", badge: "Showcase" });
+      actions.push({ key: "social", href: "/social", label: "Social Library", desc: "Ready-made LinkedIn and Facebook posts to share from your own profile.", icon: "share", badge: "Social" });
     }
   } else {
     if (heroLink !== "/chat") {
@@ -711,6 +713,7 @@ export default function DashboardPage() {
       // Admin view: tools + queue review only. Submission forms (REC, notable,
       // commission) are intentionally hidden — open them via "View app as".
       actions.push({ key: "consults",   href: "/dashboard/opportunities",      label: "Active Consults",      desc: "Triage rooftop equipment consults submitted by external reps.", icon: "clipboard", badge: "Triage" });
+      actions.push({ key: "social",     href: "/social",                       label: "Social Library",       desc: "See the ready-made posts reps share. Posts are edited on anchorp.com.", icon: "share", badge: "Social" });
       actions.push({ key: "admin",      href: "/admin",                        label: "Admin Console",        desc: "Configure sales reps, view user activity, projects, claims, and assessments.", icon: "shield", badge: "Admin" });
       if (toolGrants.has("showcase")) {
         actions.push({ key: "showcase", href: "/dashboard/showcase", label: "Mobile Showcase", desc: "The showcase calendar and requests, plus stops and photos from the road.", icon: "calendar", badge: "Showcase" });
