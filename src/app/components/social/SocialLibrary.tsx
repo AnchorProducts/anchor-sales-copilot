@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Icon, Pill, Segmented, Surface } from "@/app/components/ui/kit";
 import ShareSheet, { BRAND, type Flow } from "@/app/components/social/ShareSheet";
-import VideoThumb from "@/app/components/social/VideoThumb";
+import PostPreview from "@/app/components/social/PostPreview";
 import { usePostFilters } from "@/app/components/social/usePostFilters";
 import {
   SOCIAL_PLATFORMS,
@@ -75,6 +75,8 @@ export default function SocialLibrary({ data }: { data: SocialLibraryResponse })
   const [count, setCount] = useState(record.postedThisYear);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [flow, setFlow] = useState<Flow | null>(null);
+  /** The post open in the full preview. */
+  const [preview, setPreview] = useState<string | null>(null);
   /** Files fetched for the share menu, per post — a second share is instant. */
   const files = useRef(new Map<string, File[] | "manual">());
 
@@ -106,7 +108,8 @@ export default function SocialLibrary({ data }: { data: SocialLibraryResponse })
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data.posts, platform, today]
   );
-  const { shown, bar, active } = usePostFilters(forPlatform);
+  const isPostedHere = useCallback((p: SocialPost) => posted.has(`${p.id}|${platform}`), [posted, platform]);
+  const { shown, bar, active, clear } = usePostFilters(forPlatform, isPostedHere);
 
   const patchFlow = (postId: string, patch: Partial<Flow>) =>
     setFlow((f) => (f && f.post.id === postId ? { ...f, ...patch } : f));
@@ -192,6 +195,7 @@ export default function SocialLibrary({ data }: { data: SocialLibraryResponse })
   /** The Post button. Everything that needs the tap (copying, opening a tab
    *  or the share menu) happens right here, before anything is awaited. */
   const startPost = (p: SocialPost) => {
+    if (posted.has(`${p.id}|${platform}`)) return; // once per platform
     const link = taggedLink(p.link, email, platform);
     const text = postText(p.caption, link, p.hashtags);
     const base: Flow = { post: p, platform, text, link, stage: "ask", copied: null, downloaded: false, opened: false, shared: false };
@@ -247,6 +251,40 @@ export default function SocialLibrary({ data }: { data: SocialLibraryResponse })
 
   /* ---- the screen ------------------------------------------------------ */
 
+  const badgesFor = (p: SocialPost) => {
+    const outOfSeason = !p.solutionOfMonth && ((p.postFrom && p.postFrom > today) || (p.postUntil && p.postUntil < today));
+    return (
+      <>
+        {p.featuredNow && (
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-amber-800">
+            ★ Solution of the month
+            {p.scheduledMonths[0] === `${today.slice(0, 7)}-01` ? ` · ${monthRange(p.scheduledMonths[0])}` : ""}
+          </span>
+        )}
+        <span className="rounded-full bg-[var(--anchor-green)]/12 px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--anchor-green)]">
+          {categoryLabel(p.category)}
+        </span>
+        {!p.featuredNow && p.solutionOfMonth && p.scheduledMonths[0] && (
+          <span className="text-[11.5px] font-medium text-amber-700">
+            Solution of the month {monthRange(p.scheduledMonths[0], Number(today.slice(0, 4)))}
+          </span>
+        )}
+        {!p.solutionOfMonth && (p.postFrom || p.postUntil) && (
+          <span className={`text-[11.5px] font-medium ${outOfSeason ? "text-amber-700" : "text-[var(--anchor-gray)]"}`}>
+            {outOfSeason ? "Best posted " : "Post "}
+            {p.postFrom && p.postUntil
+              ? `${fmtDay(p.postFrom)} – ${fmtDay(p.postUntil)}`
+              : p.postFrom
+                ? `from ${fmtDay(p.postFrom)}`
+                : `until ${fmtDay(p.postUntil!)}`}
+          </span>
+        )}
+      </>
+    );
+  };
+
+  const previewPost = preview ? data.posts.find((p) => p.id === preview) ?? null : null;
+
   return (
     <div>
       {/* The rep's own year */}
@@ -263,153 +301,126 @@ export default function SocialLibrary({ data }: { data: SocialLibraryResponse })
         </Surface>
       </div>
 
-      <p className="mt-4 max-w-[680px] text-[13.5px] leading-relaxed text-[var(--anchor-gray)]">
-        {phone
-          ? `Press Post, then pick ${name} in the menu — the picture goes with it and the words are copied. Post it there, then come back and count it.`
-          : `Press Post: we copy the words, download the picture and open ${name}. Add the picture, press Post there, then come back and count it.`}{" "}
-        Every link is tagged with your name, so you get credit for the visits it brings.
-      </p>
-
-      {/* Platform, then search, sort and filters */}
-      <div className="mt-5 flex flex-wrap items-center gap-3">
+      {/* Where they're posting, then finding a post */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <Segmented
           ariaLabel="Where you're posting"
           options={SOCIAL_PLATFORMS.map((p) => ({ value: p.value, label: p.label }))}
           value={platform}
           onChange={setPlatform}
         />
-        <div className="min-w-0 flex-1">{bar}</div>
+        <p className="text-[12.5px] text-[var(--anchor-gray)]">Tap a post to see it in full before you post it.</p>
       </div>
+      <div className="mt-3 max-w-[720px]">{bar}</div>
+
+      {shown.length > 0 && (
+        <div className="mt-3 flex items-center gap-2 text-[12.5px] text-[var(--anchor-gray)]">
+          {shown.length === 1 ? "1 post" : `${shown.length} posts`}
+          {active && (
+            <button type="button" onClick={clear} className="font-semibold text-[var(--anchor-green)] hover:opacity-70">
+              Clear filters
+            </button>
+          )}
+        </div>
+      )}
 
       {shown.length === 0 ? (
-        <Surface className="mt-6 px-6 py-12 text-center text-[14px] text-[var(--anchor-gray)]">
+        <Surface className="mt-5 px-6 py-12 text-center text-[14px] text-[var(--anchor-gray)]">
           {data.posts.length === 0
             ? "Nothing in the library yet — marketing is adding posts."
             : active
-              ? "No posts match these filters."
+              ? (
+                  <>
+                    No posts match.{" "}
+                    <button type="button" onClick={clear} className="font-semibold text-[var(--anchor-green)] hover:opacity-70">
+                      Clear filters
+                    </button>
+                  </>
+                )
               : `No ${name} posts here yet.`}
         </Surface>
       ) : (
-        <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
           {shown.map((p) => {
             const link = taggedLink(p.link, email, platform);
             const text = postText(p.caption, link, p.hashtags);
             const isPosted = posted.has(`${p.id}|${platform}`);
-            const outOfSeason = !p.solutionOfMonth && ((p.postFrom && p.postFrom > today) || (p.postUntil && p.postUntil < today));
             const lead = p.media[0];
+            const open = () => setPreview(p.id);
             return (
               <Surface key={p.id} className="flex min-w-0 flex-col overflow-hidden">
-                {/* The picture or video, as it will look in the feed */}
-                <div className="relative aspect-[1.91/1] shrink-0 overflow-hidden bg-[var(--mo-fill)]">
+                {/* The picture (or the video's still) — tap for the whole post.
+                    Videos load only in the preview, when played. */}
+                <button
+                  type="button"
+                  onClick={open}
+                  aria-label={`Preview: ${p.title}`}
+                  className="group relative block aspect-[1.91/1] shrink-0 overflow-hidden bg-[var(--mo-fill)]"
+                >
                   {lead?.kind === "video" ? (
-                    <VideoThumb url={lead.url} posterUrl={lead.posterUrl} label={p.title} />
+                    <span className="absolute inset-0 bg-[#1c1c1e]">
+                      {lead.posterUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element -- signed, short-lived storage link
+                        <img src={lead.posterUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                      )}
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                          <svg viewBox="0 0 24 24" className="ml-0.5 h-5 w-5" fill="currentColor" aria-hidden>
+                            <path d="M7 4.5v15l12.5-7.5z" />
+                          </svg>
+                        </span>
+                      </span>
+                    </span>
                   ) : lead?.url ? (
                     // eslint-disable-next-line @next/next/no-img-element -- signed, short-lived storage link
-                    <img src={lead.url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                    <img src={lead.url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]" />
                   ) : (
-                    <div className="flex h-full items-center justify-center text-[13px] text-[var(--anchor-gray)]">Text-only post</div>
+                    <span className="flex h-full items-center justify-center text-[13px] text-[var(--anchor-gray)]">Text-only post</span>
                   )}
                   {p.media.length > 1 && (
                     <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white">
-                      {p.media.length} files
+                      1 of {p.media.length}
                     </span>
                   )}
-                </div>
+                  {isPosted && (
+                    <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-[11.5px] font-semibold text-[var(--anchor-green)] shadow-sm">
+                      <Icon name="check" className="h-3 w-3" strokeWidth={2.8} />
+                      Posted
+                    </span>
+                  )}
+                </button>
 
                 <div className="flex flex-1 flex-col p-4">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {p.featuredNow && (
-                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-amber-800">
-                        ★ Solution of the month
-                        {p.scheduledMonths[0] === `${today.slice(0, 7)}-01` ? ` · ${monthRange(p.scheduledMonths[0])}` : ""}
-                      </span>
-                    )}
-                    <span className="rounded-full bg-[var(--anchor-green)]/12 px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--anchor-green)]">
-                      {categoryLabel(p.category)}
-                    </span>
-                    {!p.featuredNow && p.solutionOfMonth && p.scheduledMonths[0] && (
-                      <span className="text-[11.5px] font-medium text-amber-700">
-                        Solution of the month {monthRange(p.scheduledMonths[0], Number(today.slice(0, 4)))}
-                      </span>
-                    )}
-                    {!p.solutionOfMonth && (p.postFrom || p.postUntil) && (
-                      <span className={`text-[11.5px] font-medium ${outOfSeason ? "text-amber-700" : "text-[var(--anchor-gray)]"}`}>
-                        {outOfSeason ? "Best posted " : "Post "}
-                        {p.postFrom && p.postUntil
-                          ? `${fmtDay(p.postFrom)} – ${fmtDay(p.postUntil)}`
-                          : p.postFrom
-                            ? `from ${fmtDay(p.postFrom)}`
-                            : `until ${fmtDay(p.postUntil!)}`}
-                      </span>
-                    )}
-                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">{badgesFor(p)}</div>
 
-                  <h2 className="mt-2 text-[16px] font-semibold leading-snug tracking-[-0.01em] text-black">{p.title}</h2>
-                  {p.itemName && <div className="mt-0.5 text-[12.5px] text-[var(--anchor-gray)]">{p.itemName}</div>}
+                  <button type="button" onClick={open} className="mt-2 text-left">
+                    <h2 className="text-[16px] font-semibold leading-snug tracking-[-0.01em] text-black">{p.title}</h2>
+                    {p.itemName && <div className="mt-0.5 text-[12.5px] text-[var(--anchor-gray)]">{p.itemName}</div>}
+                    <p className="mt-2 line-clamp-3 whitespace-pre-line text-[13.5px] leading-relaxed text-[#3a3a3c] [overflow-wrap:anywhere]">
+                      {text || "No caption — add your own words."}
+                    </p>
+                    <span className="mt-1 inline-block text-[13px] font-semibold text-[var(--anchor-green)]">See full post</span>
+                  </button>
 
-                  {/* The words, exactly as they will be posted */}
-                  <div className="mt-3 max-h-[180px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-[var(--mo-thin)] p-3 text-[13px] leading-relaxed text-black [overflow-wrap:anywhere]">
-                    {text || <span className="text-[var(--anchor-gray)]">No caption — add your own words.</span>}
-                  </div>
-
-                  <div className="mt-auto pt-4">
-                    <button
-                      type="button"
-                      onClick={() => startPost(p)}
-                      className="flex h-11 w-full items-center justify-center rounded-full text-[15px] font-semibold text-white transition hover:brightness-110 active:scale-[0.98]"
-                      style={{ background: BRAND[platform].color }}
-                    >
-                      Post to {name}
-                    </button>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-start gap-2">
-                    <details className="group min-w-0 flex-1">
-                      <summary className="flex h-8 cursor-pointer list-none items-center gap-1 text-[13px] font-medium text-[var(--anchor-gray)] hover:text-black [&::-webkit-details-marker]:hidden">
-                        Do it yourself
-                        <Icon name="chevronDown" className="h-3.5 w-3.5 transition group-open:rotate-180" />
-                      </summary>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {text && (
-                          <Pill size="sm" variant="gray" onClick={() => copyOne(text, `${p.id}-text`, p.id, "copy_caption")}>
-                            {copiedKey === `${p.id}-text` ? "Copied" : "Copy post text"}
-                          </Pill>
-                        )}
-                        {link && (
-                          <Pill size="sm" variant="gray" onClick={() => copyOne(link, `${p.id}-link`, p.id, "copy_link")}>
-                            <Icon name="link" className="h-4 w-4" />
-                            {copiedKey === `${p.id}-link` ? "Copied" : "Copy link"}
-                          </Pill>
-                        )}
-                        {p.media.map((m, i) =>
-                          m.downloadUrl ? (
-                            <a
-                              key={m.id}
-                              href={m.downloadUrl}
-                              onClick={() => void log(p.id, "download", platform)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--mo-fill)] px-3.5 text-[13px] font-semibold text-black hover:bg-[var(--mo-fill-strong)]"
-                            >
-                              <Icon name="download" className="h-4 w-4" />
-                              {m.kind === "video" ? "Video" : "Picture"}
-                              {p.media.length > 1 ? ` ${i + 1}` : ""}
-                            </a>
-                          ) : null
-                        )}
+                  <div className="mt-auto flex gap-2 pt-4">
+                    <Pill size="md" variant="gray" className="flex-1 sm:flex-none" onClick={open}>
+                      Preview
+                    </Pill>
+                    {isPosted ? (
+                      <div className="flex h-10 flex-[2] items-center justify-center gap-1.5 rounded-full bg-[var(--anchor-green)]/12 text-[14px] font-semibold text-[var(--anchor-green)]">
+                        <Icon name="check" className="h-4 w-4" strokeWidth={2.6} />
+                        Posted to {name}
                       </div>
-                    </details>
-                    <button
-                      type="button"
-                      aria-pressed={isPosted}
-                      onClick={() => togglePosted(p.id, platform)}
-                      className={`inline-flex h-8 items-center gap-1 rounded-full px-3.5 text-[13px] font-semibold transition ${
-                        isPosted
-                          ? "bg-[var(--anchor-green)]/12 text-[var(--anchor-green)]"
-                          : "bg-[var(--mo-fill)] text-black hover:bg-[var(--mo-fill-strong)]"
-                      }`}
-                    >
-                      {isPosted && <Icon name="check" className="h-3.5 w-3.5" strokeWidth={2.6} />}
-                      {isPosted ? "Posted · Undo" : "I posted this"}
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startPost(p)}
+                        className="flex h-10 flex-[2] items-center justify-center rounded-full text-[15px] font-semibold text-white transition hover:brightness-110 active:scale-[0.98]"
+                        style={{ background: BRAND[platform].color }}
+                      >
+                        Post to {name}
+                      </button>
+                    )}
                   </div>
                 </div>
               </Surface>
@@ -417,6 +428,32 @@ export default function SocialLibrary({ data }: { data: SocialLibraryResponse })
           })}
         </div>
       )}
+
+      {previewPost && !flow && (() => {
+        const link = taggedLink(previewPost.link, email, platform);
+        const text = postText(previewPost.caption, link, previewPost.hashtags);
+        return (
+          <PostPreview
+            post={previewPost}
+            platform={platform}
+            email={email}
+            text={text}
+            link={link}
+            isPosted={posted.has(`${previewPost.id}|${platform}`)}
+            badges={badgesFor(previewPost)}
+            copiedKey={copiedKey}
+            onPost={() => {
+              // Straight off the tap: the share menu / new tab need it.
+              startPost(previewPost);
+              setPreview(null);
+            }}
+            onCopy={(value, key, action) => copyOne(value, key, previewPost.id, action)}
+            onDownload={() => void log(previewPost.id, "download", platform)}
+            onTogglePosted={() => togglePosted(previewPost.id, platform)}
+            onClose={() => setPreview(null)}
+          />
+        );
+      })()}
 
       {flow && (
         <ShareSheet

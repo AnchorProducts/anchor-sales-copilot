@@ -223,6 +223,8 @@ export default function ShareSheet({
             )}
           </div>
 
+          {/* Once counted, the post is done on this platform: nothing to redo. */}
+          {!isPosted && (
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Pill size="sm" variant="gray" onClick={onCopy}>
               Copy text again
@@ -245,6 +247,7 @@ export default function ShareSheet({
               </>
             )}
           </div>
+          )}
         </>
       )}
     </Sheet>

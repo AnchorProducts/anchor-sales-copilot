@@ -335,17 +335,17 @@ export async function listPosts(): Promise<SocialPost[]> {
 
 const yearStart = () => `${new Date().getUTCFullYear()}-01-01T00:00:00Z`;
 
-/** One rep's own year: posts they said they posted, and visits their tagged
- *  links brought (bots left out). */
+/** One rep's record: every post they ever said they posted (a post is posted
+ *  once per platform, so this is what locks it), how many of those were this
+ *  year, and the visits their tagged links brought this year (bots left out). */
 export async function myRecord(email: string): Promise<SocialRecord> {
   const since = yearStart();
   const [{ data: posted }, { count: visits }] = await Promise.all([
     supabaseAdmin
       .from("social_library_share")
-      .select("post_id,platform")
+      .select("post_id,platform,created_at")
       .eq("email", email.toLowerCase())
-      .eq("action", "posted")
-      .gte("created_at", since),
+      .eq("action", "posted"),
     supabaseAdmin
       .from("web_pageview")
       .select("id", { count: "exact", head: true })
@@ -353,10 +353,11 @@ export async function myRecord(email: string): Promise<SocialRecord> {
       .is("bot", null)
       .gte("created_at", since),
   ]);
-  const rows = (posted ?? []) as { post_id: string; platform: SocialPlatform | null }[];
+  const rows = (posted ?? []) as { post_id: string; platform: SocialPlatform | null; created_at: string }[];
+  const sinceMs = Date.parse(since);
   return {
-    postedThisYear: rows.length,
-    posted: rows.map((r) => `${r.post_id}|${r.platform ?? ""}`),
+    postedThisYear: rows.filter((r) => Date.parse(r.created_at) >= sinceMs).length,
+    posted: [...new Set(rows.map((r) => `${r.post_id}|${r.platform ?? ""}`))],
     visitsThisYear: visits ?? 0,
   };
 }
@@ -367,7 +368,21 @@ export async function logShare(opts: {
   email: string;
   action: ShareAction;
   platform: SocialPlatform | null;
-}) {
+}): Promise<{ already: boolean }> {
+  // A rep posts a post once per platform: one more 'posted' row would put the
+  // same post on their page twice and count it twice.
+  if (opts.action === "posted") {
+    let q = supabaseAdmin
+      .from("social_library_share")
+      .select("id", { count: "exact", head: true })
+      .eq("post_id", opts.postId)
+      .eq("email", opts.email.toLowerCase())
+      .eq("action", "posted");
+    q = opts.platform ? q.eq("platform", opts.platform) : q.is("platform", null);
+    const { count, error } = await q;
+    if (error) throw new Error(error.message);
+    if ((count ?? 0) > 0) return { already: true };
+  }
   const { error } = await supabaseAdmin.from("social_library_share").insert({
     post_id: opts.postId,
     user_id: opts.userId,
@@ -376,6 +391,7 @@ export async function logShare(opts: {
     platform: opts.platform,
   });
   if (error) throw new Error(error.message);
+  return { already: false };
 }
 
 /** Undo "I posted this": this rep's 'posted' rows for the post and platform. */

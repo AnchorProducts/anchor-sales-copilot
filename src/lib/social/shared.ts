@@ -141,7 +141,8 @@ export type SocialPost = {
 export type SocialRecord = {
   /** "posted" rows this year — what counts toward the rep's goal. */
   postedThisYear: number;
-  /** `${postId}|${platform}` for each post they marked as posted. */
+  /** `${postId}|${platform}` for each post they ever marked as posted. Those
+   *  are locked: a rep posts a post once per platform. */
   posted: string[];
   visitsThisYear: number;
 };

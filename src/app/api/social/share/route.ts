@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
 // Same body and same rows as the website's /api/social/share, so marketing's
 // leaderboard on anchorp.com counts App activity too. "posted" is the rep
 // saying they shared it (what counts toward their goal); `undo: true` takes
-// that back. The person is always the signed-in one, never the body's.
+// that back. A post is posted once per platform: a second "posted" is a no-op
+// (`already: true`). The person is always the signed-in one, never the body's.
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -32,7 +33,8 @@ export async function POST(req: Request) {
     if (action === "posted" && body?.undo === true) {
       await unmarkPosted({ postId, email: auth.user.email, platform });
     } else {
-      await logShare({ postId, userId: auth.user.userId, email: auth.user.email, action, platform });
+      const { already } = await logShare({ postId, userId: auth.user.userId, email: auth.user.email, action, platform });
+      if (already) return NextResponse.json({ ok: true, already: true });
     }
     return NextResponse.json({ ok: true });
   } catch (err) {
