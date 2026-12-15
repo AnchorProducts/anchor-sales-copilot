@@ -71,6 +71,7 @@ export const translations = {
     projectContactPlaceholder: "Customer or contact info (optional)",
     takePhotos: "Take Photos",
     addMorePhotos: "Add More Photos",
+    uploadPhotos: "Upload Photos",
     photosCount: "photos added",
     removePhoto: "Remove",
     submitNotableProject: "Submit Project",

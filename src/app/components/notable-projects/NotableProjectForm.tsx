@@ -14,7 +14,10 @@ let photoSeq = 0;
 
 export default function NotableProjectForm() {
   const { t } = useTranslation();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Two inputs: `capture` sends a phone straight to the camera and hides the
+  // camera roll, so photos taken earlier need an input without it.
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const libraryInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
@@ -110,7 +113,7 @@ export default function NotableProjectForm() {
           {/* ── Step 1: Photos ─────────────────────────────────────────── */}
           <div className="grid gap-2">
             <input
-              ref={fileInputRef}
+              ref={cameraInputRef}
               type="file"
               accept="image/*"
               capture="environment"
@@ -118,26 +121,53 @@ export default function NotableProjectForm() {
               className="hidden"
               onChange={(e) => {
                 handleFiles(e.target.files);
-                if (fileInputRef.current) fileInputRef.current.value = "";
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={libraryInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                handleFiles(e.target.files);
+                e.target.value = "";
               }}
             />
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex h-40 w-full flex-col items-center justify-center gap-3 rounded-[16px] border-2 border-dashed border-[var(--anchor-green)] bg-[var(--surface-soft)] text-base font-semibold text-[var(--anchor-green)] transition hover:bg-white"
-            >
-              <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                <circle cx="12" cy="13" r="4" />
-              </svg>
-              <span>{photos.length === 0 ? t("takePhotos") : t("addMorePhotos")}</span>
-              {photos.length > 0 && (
-                <span className="text-xs font-normal text-[var(--anchor-gray)]">
-                  {photos.length} {t("photosCount")}
-                </span>
-              )}
-            </button>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="flex h-40 w-full flex-col items-center justify-center gap-3 rounded-[16px] border-2 border-dashed border-[var(--anchor-green)] bg-[var(--surface-soft)] text-base font-semibold text-[var(--anchor-green)] transition hover:bg-white"
+              >
+                <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+                <span>{photos.length === 0 ? t("takePhotos") : t("addMorePhotos")}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => libraryInputRef.current?.click()}
+                className="flex h-40 w-full flex-col items-center justify-center gap-3 rounded-[16px] border-2 border-dashed border-[var(--anchor-green)] bg-[var(--surface-soft)] text-base font-semibold text-[var(--anchor-green)] transition hover:bg-white"
+              >
+                <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <path d="M21 15l-5-5L5 21" />
+                </svg>
+                <span>{t("uploadPhotos")}</span>
+              </button>
+            </div>
+
+            {photos.length > 0 && (
+              <div className="text-center text-xs text-[var(--anchor-gray)]">
+                {photos.length} {t("photosCount")}
+              </div>
+            )}
 
             {photos.length > 0 && (
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
