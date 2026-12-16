@@ -21,6 +21,7 @@ import { isArchivePath, withArchivePrefix } from "@/lib/library/archive";
 import { isShareablePath, isVideoPath, niceDocName } from "@/lib/library/docNames";
 import { useShareCart, type CartItem } from "@/lib/library/shareCart";
 import { ShareCartButton, ShareDialog } from "./ShareCart";
+import { Segmented } from "../ui/kit";
 
 function catalogDisplayName(rawName: string | undefined | null): string {
   if (!rawName) return "";
@@ -431,7 +432,7 @@ function VideoPlayer({ src, title }: { src: string; title: string }) {
         autoPlay
         playsInline
         preload="metadata"
-        className="aspect-video w-full bg-black"
+        className="aspect-[4/3] w-full bg-black object-contain"
         aria-label={title}
       />
     );
@@ -440,15 +441,14 @@ function VideoPlayer({ src, title }: { src: string; title: string }) {
     <button
       type="button"
       onClick={() => setPlaying(true)}
-      className="group flex aspect-video w-full flex-col items-center justify-center gap-3 bg-[#063F23] text-white"
+      className="group flex aspect-[4/3] w-full items-center justify-center bg-[#063F23] text-white"
       aria-label={`Play ${title}`}
     >
-      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/90 text-[#047835] transition-transform group-hover:scale-105">
-        <svg viewBox="0 0 24 24" className="ml-1 h-6 w-6" fill="currentColor" aria-hidden>
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-[#047835] transition-transform group-hover:scale-105">
+        <svg viewBox="0 0 24 24" className="ml-0.5 h-5 w-5" fill="currentColor" aria-hidden>
           <path d="M8 5v14l11-7z" />
         </svg>
       </span>
-      <span className="px-4 text-center text-[13px] font-semibold">Play {title}</span>
     </button>
   );
 }
@@ -471,6 +471,10 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
 
   const [dbAssets, setDbAssets] = useState<AssetRow[]>([]);
   const [storageAssets, setStorageAssets] = useState<AssetRow[]>([]);
+  // U-anchor models: path → the membranes a file applies to, when it is not
+  // shared by all of them. Shown as a pill, and drives the membrane picker.
+  const [variantTags, setVariantTags] = useState<Record<string, string[]>>({});
+  const [membrane, setMembrane] = useState<string>("all");
   const [storagePrefix, setStoragePrefix] = useState<string>("");
 
   const [activeTab, setActiveTab] = useState<TabKey>("all");
@@ -669,7 +673,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       // U-anchor model: the other membrane variants' folders, with identical
       // sheets collapsed and variant-specific files tagged ("Product Image — KEE").
       const anchorModel = anchorModelForName((p as ProductRow).name);
-      const variantTags: Record<string, string> = {};
+      const tags: Record<string, string[]> = {};
       if (anchorModel) {
         for (const folder of siblingVariantFolders((p as ProductRow).name)) {
           try {
@@ -683,7 +687,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
         }
         const collapsed = collapseAnchorModelFiles(anchorModel, paths, etags);
         paths = collapsed.map((c) => c.path);
-        for (const c of collapsed) if (c.variants) variantTags[c.path] = c.variants.join(" / ");
+        for (const c of collapsed) if (c.variants) tags[c.path] = c.variants;
       }
 
       // Files shared across many tackle boxes (e.g. the U-anchor master spec)
@@ -693,9 +697,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       const derived: AssetRow[] = paths.map((path) => ({
         id: `storage:${path}`,
         product_id: (p as ProductRow).id,
-        title:
-          (SHARED_FILE_TITLES[path] || titleFromPath(path)) +
-          (variantTags[path] ? ` — ${variantTags[path]}` : ""),
+        title: SHARED_FILE_TITLES[path] || titleFromPath(path),
         type: typeFromPath(path),
         category_key: tabFromPath(path), // informational only
         path,
@@ -720,6 +722,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       });
 
       setStorageAssets(deduped);
+      setVariantTags(tags);
       setLoading(false);
     } catch (e: any) {
       setError(e?.message || "Failed to load tackle box.");
@@ -746,9 +749,26 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
   }, [storageAssets, dbAssets]);
 
   // Public users should not see internal assets at all
+  const anchorModel = useMemo(() => anchorModelForName(product?.name), [product?.name]);
+  const membraneOptions = useMemo(
+    () => (anchorModel && anchorModel.variants.length > 1 ? anchorModel.variants.map((v) => v.label) : []),
+    [anchorModel]
+  );
+
   const visibleAssets = useMemo(() => {
-    return isInternalUser ? assets : assets.filter((a) => a.visibility !== "internal");
-  }, [assets, isInternalUser]);
+    const roleOk = isInternalUser ? assets : assets.filter((a) => a.visibility !== "internal");
+    if (membrane === "all") return roleOk;
+    // A file tagged for other membranes only drops out; shared files stay.
+    return roleOk.filter((a) => !variantTags[a.path] || variantTags[a.path].includes(membrane));
+  }, [assets, isInternalUser, membrane, variantTags]);
+
+  // Membrane pill: only while showing every membrane — once one is picked,
+  // everything listed applies to it.
+  function membraneFor(a: AssetRow): string | null {
+    if (membrane !== "all") return null;
+    const tag = variantTags[a.path];
+    return tag?.length ? tag.join(" / ") : null;
+  }
 
   // Counts for header chip
   const counts = useMemo(() => {
@@ -838,7 +858,9 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
   // "Existing Mechanical Tie-Down Sales Sheet", not "sales-sheet".
   function nameFor(a: AssetRow): string {
     if (SHARED_FILE_TITLES[a.path]) return SHARED_FILE_TITLES[a.path];
-    return niceDocName({ product: catalogDisplayName(product?.name), path: a.path, title: a.title });
+    const base = niceDocName({ product: catalogDisplayName(product?.name), path: a.path, title: a.title });
+    const tag = variantTags[a.path];
+    return tag?.length ? `${base} (${tag.join(", ")})` : base;
   }
 
   function cartItemFor(a: AssetRow): CartItem {
@@ -1604,6 +1626,25 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
             </div>
           </div>
 
+          {/* Membrane picker — U-anchor models with more than one membrane */}
+          {membraneOptions.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <span className="text-[12px] font-semibold text-black/55">Membrane</span>
+              <div className="max-w-full overflow-x-auto">
+                <Segmented
+                  ariaLabel="Membrane"
+                  size="sm"
+                  value={membrane}
+                  onChange={setMembrane}
+                  options={[
+                    { value: "all", label: "All" },
+                    ...membraneOptions.map((m) => ({ value: m, label: m })),
+                  ]}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Tabs (auto-generated; only show tabs with content) */}
           <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
             {availableTabs.map((key) => {
@@ -1637,64 +1678,109 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                 {t("nothingInTab")}
               </div>
             ) : (() => {
-              const videos = filtered.filter((a) => isVideoPath(a.path));
-              const images = filtered.filter((a) => IMAGE_EXTS.has(extOf(a.path)));
-              const docs   = filtered.filter((a) => !IMAGE_EXTS.has(extOf(a.path)) && !isVideoPath(a.path));
+              const isMedia = (a: AssetRow) => isVideoPath(a.path) || IMAGE_EXTS.has(extOf(a.path));
+              // Videos first, then images — one grid, same card size.
+              const media = [
+                ...filtered.filter((a) => isVideoPath(a.path)),
+                ...filtered.filter((a) => IMAGE_EXTS.has(extOf(a.path))),
+              ];
+              const docs = filtered.filter((a) => !isMedia(a));
 
               return (
                 <div className="mt-4 space-y-4">
-                  {/* ── Install videos ─────────────────────────────── */}
-                  {videos.length > 0 && (
-                    <div className="grid gap-3 lg:grid-cols-2">
-                      {videos.map((a) => (
-                        <div
-                          key={a.id}
-                          className="overflow-hidden rounded-[20px] border border-[var(--mo-sep)] bg-[var(--surface-card)]"
-                        >
-                          <VideoPlayer src={videoSrc(a.path)} title={nameFor(a)} />
-                          <div className="p-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <div className="min-w-0 truncate text-sm font-semibold text-black">{nameFor(a)}</div>
-                              {isArchivePath(a.path) ? (
-                                <span className="shrink-0 rounded-full bg-[#e5e7eb] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#4b5563]">
-                                  {t("tabArchive")}
-                                </span>
-                              ) : a.visibility === "internal" ? (
-                                <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-semibold text-black/70">{t("internal")}</span>
-                              ) : null}
-                            </div>
-                            {isAdmin && formatSheetDate(a.updated_at) && (
-                              <div className="mt-0.5 text-[11px] text-black/45">Updated {formatSheetDate(a.updated_at)}</div>
-                            )}
-                            <div className="mt-2 flex flex-wrap gap-2">
+                  {/* ── Videos + images: one grid of matching cards ── */}
+                  {media.length > 0 && (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      {media.map((a) => {
+                        const video = isVideoPath(a.path);
+                        const tag = membraneFor(a);
+                        return (
+                          <div
+                            key={a.id}
+                            className="flex flex-col overflow-hidden rounded-[16px] border border-[var(--mo-sep)] bg-[var(--surface-card)]"
+                          >
+                            {video ? (
+                              <VideoPlayer src={videoSrc(a.path)} title={nameFor(a)} />
+                            ) : (
                               <button
                                 type="button"
-                                onClick={() => shareAsset(a)}
-                                className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-black/10 bg-white px-3 text-[12px] font-semibold text-black sm:flex-none"
+                                onClick={() => openInline(a)}
+                                className="block aspect-[4/3] w-full bg-white"
+                                aria-label={`View ${a.title || basename(a.path)}`}
                               >
-                                Share
+                                <img
+                                  src={imgSrc(a.path)}
+                                  alt={a.title || basename(a.path)}
+                                  className="h-full w-full object-contain p-2"
+                                  loading="lazy"
+                                />
                               </button>
-                              {isShareablePath(a.path) && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleCart(a)}
-                                  aria-pressed={cart.has(a.path)}
-                                  className={`inline-flex h-9 flex-1 items-center justify-center rounded-xl border px-3 text-[12px] font-semibold sm:flex-none ${
-                                    cart.has(a.path)
-                                      ? "border-[#047835] bg-[#F0FDF4] text-[#047835]"
-                                      : "border-black/10 bg-white text-black"
-                                  }`}
-                                >
-                                  {cart.has(a.path) ? "In cart ✓" : "Add to cart"}
-                                </button>
+                            )}
+                            <div className="flex flex-1 flex-col border-t border-[var(--mo-sep)] p-3">
+                              <div className="truncate text-[13px] font-semibold text-black">
+                                {a.title || basename(a.path)}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] text-black/45">{video ? "Video" : "Image"}</span>
+                                {tag && (
+                                  <span className="rounded-full bg-[#047835]/10 px-2 py-0.5 text-[10px] font-semibold text-[#047835]">
+                                    {tag}
+                                  </span>
+                                )}
+                                {isArchivePath(a.path) ? (
+                                  <span className="rounded-full bg-[#e5e7eb] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#4b5563]">
+                                    {t("tabArchive")}
+                                  </span>
+                                ) : a.visibility === "internal" ? (
+                                  <span className="rounded-full bg-black/5 px-2 py-0.5 text-[10px] font-semibold text-black/60">
+                                    {t("internal")}
+                                  </span>
+                                ) : null}
+                              </div>
+                              {isAdmin && formatSheetDate(a.updated_at) && (
+                                <div className="mt-0.5 text-[11px] text-black/45">Updated {formatSheetDate(a.updated_at)}</div>
                               )}
+                              <div className="mt-auto flex gap-1.5 pt-2.5">
+                                {video ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => shareAsset(a)}
+                                    className="h-8 flex-1 rounded-lg bg-[#047835] text-[12px] font-semibold text-white"
+                                  >
+                                    Share
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => openInline(a)}
+                                    className="h-8 flex-1 rounded-lg bg-[#047835] text-[12px] font-semibold text-white"
+                                  >
+                                    {t("view")}
+                                  </button>
+                                )}
+                                {isShareablePath(a.path) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleCart(a)}
+                                    aria-pressed={cart.has(a.path)}
+                                    title={cart.has(a.path) ? "Remove from cart" : "Add to cart"}
+                                    className={`h-8 flex-1 rounded-lg border text-[12px] font-semibold ${
+                                      cart.has(a.path)
+                                        ? "border-[#047835] bg-[#F0FDF4] text-[#047835]"
+                                        : "border-black/10 bg-white text-black"
+                                    }`}
+                                  >
+                                    {cart.has(a.path) ? "In cart ✓" : "+ Cart"}
+                                  </button>
+                                )}
+                              </div>
                               {isAdmin && (
-                                <>
+                                <div className="mt-1.5 flex gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => pickReplacement(a)}
                                     disabled={replacingPath === a.path}
-                                    className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-black/10 bg-white px-3 text-[12px] font-semibold text-black disabled:opacity-60 sm:flex-none"
+                                    className="h-7 flex-1 rounded-lg border border-black/10 bg-white text-[11px] font-semibold text-black hover:bg-black/[0.03] disabled:opacity-60"
                                   >
                                     {replacingPath === a.path ? "Replacing…" : "Replace"}
                                   </button>
@@ -1702,105 +1788,16 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                                     type="button"
                                     onClick={() => deleteAsset(a)}
                                     disabled={deletingPath === a.path}
-                                    className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-red-200 bg-red-50 px-3 text-[12px] font-semibold text-red-700 disabled:opacity-60 sm:flex-none"
+                                    className="h-7 flex-1 rounded-lg border border-red-200 bg-red-50 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
                                   >
                                     {deletingPath === a.path ? "Deleting…" : "Delete"}
                                   </button>
-                                </>
+                                </div>
                               )}
                             </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* ── Image grid ─────────────────────────────────── */}
-                  {images.length > 0 && (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                      {images.map((a) => (
-                        <div
-                          key={a.id}
-                          className="overflow-hidden rounded-2xl border border-black/10 bg-[#F6F7F8]"
-                        >
-                          {/* Thumbnail — clicks open full-size */}
-                          <button
-                            type="button"
-                            onClick={() => openInline(a)}
-                            className="block w-full"
-                          >
-                            <img
-                              src={imgSrc(a.path)}
-                              alt={a.title || basename(a.path)}
-                              className="h-36 w-full object-cover sm:h-44"
-                              loading="lazy"
-                            />
-                          </button>
-                          <div className="px-3 py-2">
-                            <div className="truncate text-[12px] font-semibold text-black">
-                              {a.title || basename(a.path)}
-                            </div>
-                            {isArchivePath(a.path) ? (
-                              <span className="mt-0.5 inline-block rounded-full bg-[#e5e7eb] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#4b5563]">
-                                {t("tabArchive")}
-                              </span>
-                            ) : a.visibility === "internal" ? (
-                              <span className="mt-0.5 inline-block rounded-full bg-black/5 px-2 py-0.5 text-[10px] font-semibold text-black/60">
-                                {t("internal")}
-                              </span>
-                            ) : null}
-                            {isAdmin && formatSheetDate(a.updated_at) && (
-                              <div className="mt-0.5 text-[10px] text-black/45">
-                                Updated {formatSheetDate(a.updated_at)}
-                              </div>
-                            )}
-                            <div className="mt-2 flex gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openInline(a)}
-                                className="flex-1 rounded-lg bg-[#047835] py-1.5 text-[11px] font-semibold text-white"
-                              >
-                                {t("view")}
-                              </button>
-                              {isShareablePath(a.path) && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleCart(a)}
-                                  aria-pressed={cart.has(a.path)}
-                                  title={cart.has(a.path) ? "Remove from cart" : "Add to cart"}
-                                  className={`flex-1 rounded-lg border py-1.5 text-[11px] font-semibold ${
-                                    cart.has(a.path)
-                                      ? "border-[#047835] bg-[#F0FDF4] text-[#047835]"
-                                      : "border-black/10 bg-white text-black"
-                                  }`}
-                                >
-                                  {cart.has(a.path) ? "In cart ✓" : "+ Cart"}
-                                </button>
-                              )}
-                            </div>
-                            {isAdmin && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => pickReplacement(a)}
-                                  disabled={replacingPath === a.path}
-                                  className="mt-1.5 w-full rounded-lg border border-black/10 bg-white py-1 text-[11px] font-semibold text-black hover:bg-black/[0.03] disabled:opacity-60"
-                                >
-                                  {replacingPath === a.path ? "Replacing…" : "Replace"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => deleteAsset(a)}
-                                  disabled={deletingPath === a.path}
-                                  className="mt-1.5 w-full rounded-lg border border-red-200 bg-red-50 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
-                                >
-                                  {deletingPath === a.path ? "Deleting…" : "Delete"}
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1809,6 +1806,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                     <div className="grid gap-3">
                       {docs.map((a) => {
                         const badge = groupBadgeFromPath(a.path);
+                        const tag = membraneFor(a);
                         return (
                           <div
                             key={a.id}
@@ -1820,6 +1818,9 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                                   <div className="text-sm font-semibold text-black truncate">{a.title || t("untitled")}</div>
                                   {badge && (
                                     <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-semibold text-black/70">{badge}</span>
+                                  )}
+                                  {tag && (
+                                    <span className="shrink-0 rounded-full bg-[#047835]/10 px-2 py-0.5 text-[11px] font-semibold text-[#047835]">{tag}</span>
                                   )}
                                   {isArchivePath(a.path) && (
                                     <span className="shrink-0 rounded-full bg-[#e5e7eb] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#4b5563]">
