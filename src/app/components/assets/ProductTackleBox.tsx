@@ -475,6 +475,9 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
   // shared by all of them. Shown as a pill, and drives the membrane picker.
   const [variantTags, setVariantTags] = useState<Record<string, string[]>>({});
   const [membrane, setMembrane] = useState<string>("all");
+  // U-anchor models: path → every identical copy of that file across the
+  // membrane folders, so Replace and Delete act on all of them.
+  const [copiesOf, setCopiesOf] = useState<Record<string, string[]>>({});
   const [storagePrefix, setStoragePrefix] = useState<string>("");
 
   const [activeTab, setActiveTab] = useState<TabKey>("all");
@@ -674,6 +677,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       // sheets collapsed and variant-specific files tagged ("Product Image — KEE").
       const anchorModel = anchorModelForName((p as ProductRow).name);
       const tags: Record<string, string[]> = {};
+      const copies: Record<string, string[]> = {};
       if (anchorModel) {
         for (const folder of siblingVariantFolders((p as ProductRow).name)) {
           try {
@@ -687,7 +691,10 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
         }
         const collapsed = collapseAnchorModelFiles(anchorModel, paths, etags);
         paths = collapsed.map((c) => c.path);
-        for (const c of collapsed) if (c.variants) tags[c.path] = c.variants;
+        for (const c of collapsed) {
+          if (c.variants) tags[c.path] = c.variants;
+          if (c.copies.length > 1) copies[c.path] = c.copies;
+        }
       }
 
       // Files shared across many tackle boxes (e.g. the U-anchor master spec)
@@ -723,6 +730,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
 
       setStorageAssets(deduped);
       setVariantTags(tags);
+      setCopiesOf(copies);
       setLoading(false);
     } catch (e: any) {
       setError(e?.message || "Failed to load tackle box.");
@@ -764,6 +772,33 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
 
   // Membrane pill: only while showing every membrane — once one is picked,
   // everything listed applies to it.
+  // Where a new file goes. In a multi-membrane U-anchor box: every membrane
+  // folder while "All" is picked, else just the picked membrane's folder.
+  // The first folder takes the upload; the rest get copies (mirrorTo).
+  function uploadFolders(fallback: string): string[] {
+    if (!anchorModel || anchorModel.variants.length < 2) return [fallback];
+    if (membrane === "all") return anchorModel.variants.map((v) => v.folder);
+    const v = anchorModel.variants.find((x) => x.label === membrane);
+    return v ? [v.folder] : [fallback];
+  }
+
+  async function mirrorTo(source: string, destinations: string[]): Promise<string | null> {
+    const targets = destinations.filter((d) => d && d !== source);
+    if (!targets.length) return null;
+    try {
+      const res = await fetch("/api/admin/assets/mirror", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source, destinations: targets }),
+      });
+      const json = await res.json().catch(() => ({}));
+      return res.ok && res.status !== 207 ? null : json?.error || `copy to other membranes failed (HTTP ${res.status})`;
+    } catch (e: any) {
+      return e?.message || "copy to other membranes failed";
+    }
+  }
+
   function membraneFor(a: AssetRow): string | null {
     if (membrane !== "all") return null;
     const tag = variantTags[a.path];
@@ -952,6 +987,15 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
         setDeletingPath(null);
         return;
       }
+      // The same file kept in the other membrane folders goes too.
+      for (const copy of (copiesOf[a.path] || []).filter((c) => c !== a.path)) {
+        await fetch("/api/admin/assets/delete", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: copy, productId }),
+        }).catch(() => null);
+      }
       // Drop the row from local state immediately so the card disappears.
       setStorageAssets((prev) => prev.filter((row) => row.path !== a.path));
       setDbAssets((prev) => prev.filter((row) => row.path !== a.path));
@@ -1028,6 +1072,10 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       });
       const commit = await commitRes.json().catch(() => null);
       if (!commitRes.ok) throw new Error(commit?.error || `HTTP ${commitRes.status}`);
+
+      // Same file in the other membrane folders gets the new version too.
+      const mirrorErr = await mirrorTo(a.path, copiesOf[a.path] || []);
+      if (mirrorErr) throw new Error(`Replaced, but ${mirrorErr}`);
 
       setFormMsg("File replaced — the link stays the same and now serves the new version everywhere.");
       setTimeout(() => setFormMsg(null), 3000);
@@ -1216,8 +1264,10 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       let uploaded: { name: string; ok: boolean; error?: string }[];
 
       if (isAdmin) {
-        const prefix = normalizePrefix(
-          storagePrefix || prefixCandidatesForProduct(product)[0] || `solutions/${slugifyName(product.name)}`
+        const [prefix, ...alsoTo] = uploadFolders(
+          normalizePrefix(
+            storagePrefix || prefixCandidatesForProduct(product)[0] || `solutions/${slugifyName(product.name)}`
+          )
         );
         const signRes = await fetch("/api/assets/upload-images", {
           method: "POST",
@@ -1232,6 +1282,13 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
           return;
         }
         uploaded = await uploadToStorage(signJson.uploads || [], imageFiles);
+        if (alsoTo.length) {
+          for (const u of uploaded as { path?: string; ok: boolean }[]) {
+            if (!u.ok || !u.path) continue;
+            const name = u.path.slice(prefix.length + 1);
+            await mirrorTo(u.path, alsoTo.map((f) => `${f}/${name}`));
+          }
+        }
       } else {
         const signRes = await fetch("/api/internal/asset-reviews/upload", {
           method: "POST",
@@ -1292,8 +1349,9 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
   async function uploadOneAsset(
     file: File,
     opts: { prefix: string; category_key: string; type: string; visibility: string; archive: boolean; title: string },
-  ): Promise<string | null> {
+  ): Promise<{ error: string | null; path?: string }> {
     const { prefix, category_key, type, visibility, archive, title } = opts;
+    const fail = (error: string) => ({ error });
     try {
       // Phase 1: ask the server to mint a signed upload URL (and resolve the
       // final storage path/name from category + visibility rules).
@@ -1316,7 +1374,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       if (!signRes.ok || !sign?.token || !sign?.path) {
         // eslint-disable-next-line no-console
         console.error("[Add asset] sign failed", { status: signRes.status, body: signText });
-        return sign?.error || (signText && signText.slice(0, 200)) || `HTTP ${signRes.status}`;
+        return fail(sign?.error || (signText && signText.slice(0, 200)) || `HTTP ${signRes.status}`);
       }
 
       // Phase 2: upload the bytes straight to Supabase Storage.
@@ -1325,7 +1383,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
         .uploadToSignedUrl(sign.path, sign.token, file, {
           contentType: file.type || "application/octet-stream",
         });
-      if (upErr) return upErr.message;
+      if (upErr) return fail(upErr.message);
 
       // Phase 3: record the assets row + kick off ingestion.
       const res = await fetch("/api/admin/assets/upload", {
@@ -1351,18 +1409,18 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       if (!res.ok || !json?.path) {
         // eslint-disable-next-line no-console
         console.error("[Add asset] commit failed", { status: res.status, body: text });
-        return json?.error || (text && text.slice(0, 200)) || `HTTP ${res.status}`;
+        return fail(json?.error || (text && text.slice(0, 200)) || `HTTP ${res.status}`);
       }
       if (json?.row && json.row.ok === false && json.row.error) {
         // Storage succeeded, server-side row insert had a known issue
         // (e.g. category_key FK). Surface it but keep the upload.
-        return `uploaded, but row insert failed: ${json.row.error}`;
+        return { error: `uploaded, but row insert failed: ${json.row.error}`, path: json.path };
       }
-      return null;
+      return { error: null, path: json.path };
     } catch (err: any) {
       // eslint-disable-next-line no-console
       console.error("[Add asset] upload threw", err);
-      return err?.message || "network error";
+      return fail(err?.message || "network error");
     }
   }
 
@@ -1391,15 +1449,16 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
     setAdding(true);
 
     if (uploadFiles.length) {
-      const prefix =
+      const basePrefix =
         storagePrefix ||
         (product ? prefixCandidatesForProduct(product)[0] : "") ||
         (product ? `solutions/${slugifyName(product.name)}` : "");
-      if (!prefix) {
+      if (!basePrefix) {
         setFormMsg("Could not determine a storage prefix for this product.");
         setAdding(false);
         return;
       }
+      const [prefix, ...alsoTo] = uploadFolders(basePrefix);
       // A typed title only makes sense for a single file; with several, each
       // is titled from its own file name.
       const title = uploadFiles.length === 1 ? form.title.trim() : "";
@@ -1410,8 +1469,14 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       for (let i = 0; i < uploadFiles.length; i++) {
         const file = uploadFiles[i];
         if (uploadFiles.length > 1) setFormMsg(`Uploading ${i + 1} of ${uploadFiles.length}…`);
-        const error = await uploadOneAsset(file, { prefix, category_key, type, visibility, archive, title });
+        const { error, path } = await uploadOneAsset(file, { prefix, category_key, type, visibility, archive, title });
         if (error) failed.push({ file, error });
+        else if (path && alsoTo.length) {
+          // Multi-membrane box: the same file goes into the other membrane folders.
+          const name = path.slice(prefix.length + 1);
+          const mirrorErr = await mirrorTo(path, alsoTo.map((f) => `${f}/${name}`));
+          if (mirrorErr) failed.push({ file, error: `uploaded, but ${mirrorErr}` });
+        }
       }
 
       await load();
@@ -2002,6 +2067,13 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
             <div className="mt-4 rounded-3xl border border-black/10 bg-white p-5">
               <div className="text-sm font-semibold text-black">{t("addAsset")}</div>
               <div className="mt-1 text-sm text-[#76777B]">{t("adminOnlyNote")}</div>
+              {membraneOptions.length > 0 && (
+                <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#047835]/10 px-3 py-1 text-[12px] font-semibold text-[#047835]">
+                  {membrane === "all"
+                    ? `Adds to all membranes (${membraneOptions.join(", ")})`
+                    : `Adds to ${membrane} only. Pick All at the top to add to every membrane.`}
+                </div>
+              )}
 
               <form onSubmit={submitAddAsset} className="mt-4 grid gap-3 sm:grid-cols-3">
                 <label className="sm:col-span-3 grid gap-1 text-sm">

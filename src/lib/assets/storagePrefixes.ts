@@ -225,15 +225,15 @@ export function collapseAnchorModelFiles(
   model: AnchorModel,
   paths: string[],
   etags: Record<string, string>
-): Array<{ path: string; variants: string[] | null }> {
+): Array<{ path: string; variants: string[] | null; copies: string[] }> {
   const variantOf = (path: string) => model.variants.find((v) => path.startsWith(v.folder + "/"));
-  const groups = new Map<string, { path: string; labels: string[] }>();
-  const out: Array<{ path: string; variants: string[] | null }> = [];
+  const groups = new Map<string, { path: string; labels: string[]; copies: string[] }>();
+  const out: Array<{ path: string; variants: string[] | null; copies: string[] }> = [];
 
   for (const path of paths) {
     const v = variantOf(path);
     if (!v) {
-      out.push({ path, variants: null });
+      out.push({ path, variants: null, copies: [path] });
       continue;
     }
     const rel = path.slice(v.folder.length + 1).toLowerCase();
@@ -241,14 +241,15 @@ export function collapseAnchorModelFiles(
     const g = groups.get(key);
     if (g) {
       if (!g.labels.includes(v.label)) g.labels.push(v.label);
-    } else groups.set(key, { path, labels: [v.label] });
+      g.copies.push(path);
+    } else groups.set(key, { path, labels: [v.label], copies: [path] });
   }
 
   const all = model.variants.length;
   const order = (label: string) => model.variants.findIndex((v) => v.label === label);
   for (const g of groups.values()) {
     const labels = g.labels.sort((a, b) => order(a) - order(b));
-    out.push({ path: g.path, variants: labels.length >= all ? null : labels });
+    out.push({ path: g.path, variants: labels.length >= all ? null : labels, copies: g.copies });
   }
   return out;
 }
