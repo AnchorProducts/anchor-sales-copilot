@@ -171,6 +171,88 @@ export function mergedFoldersForProduct(name: string): string[] {
   return MERGED_FOLDERS_BY_NAME[name] ?? [];
 }
 
+/* ---------------------------------------------
+   U-anchor models
+   Each model (U2000, U2400, ...) comes in membrane variants (KEE, PVC, TPO,
+   EPDM, ...) that are separate product rows with their own folders. The
+   variants share almost every document — only the product image and a few
+   case studies / install videos differ — so the library shows ONE card per
+   model, and its tackle box lists every variant folder with identical files
+   collapsed (see collapseAnchorModelFiles).
+--------------------------------------------- */
+
+export type AnchorVariant = { name: string; label: string; folder: string };
+export type AnchorModel = { model: string; title: string; variants: AnchorVariant[] };
+
+const ANCHOR_NAME_RE = /^(U\d{4})\s+(.+)$/i;
+
+const ANCHOR_MODELS: Record<string, AnchorModel> = (() => {
+  const out: Record<string, AnchorModel> = {};
+  for (const [name, folders] of Object.entries(SPECIAL_PREFIXES_BY_NAME)) {
+    const m = name.match(ANCHOR_NAME_RE);
+    const folder = normalizePrefix(folders[0] || "");
+    if (!m || !folder.startsWith("anchor/u-anchors/")) continue;
+    const model = m[1].toUpperCase();
+    (out[model] ??= { model, title: model, variants: [] }).variants.push({ name, label: m[2], folder });
+  }
+  // A one-variant model keeps its full name ("U2200 Plate", "U2800 Coatings").
+  for (const am of Object.values(out)) if (am.variants.length === 1) am.title = am.variants[0].name;
+  return out;
+})();
+
+export function anchorModelForName(name: string | null | undefined): AnchorModel | null {
+  const m = String(name || "").trim().match(ANCHOR_NAME_RE);
+  if (!m) return null;
+  const am = ANCHOR_MODELS[m[1].toUpperCase()];
+  return am && am.variants.some((v) => v.name === String(name).trim()) ? am : null;
+}
+
+// The other variant folders a product's tackle box also lists.
+export function siblingVariantFolders(name: string): string[] {
+  const am = anchorModelForName(name);
+  if (!am) return [];
+  return am.variants.filter((v) => v.name !== String(name).trim()).map((v) => v.folder);
+}
+
+/**
+ * Collapse a model's files across its variant folders. Files with the same
+ * name and identical content (storage eTag) are shown once. When copies
+ * differ, or a file exists in only some variants, each copy is kept and
+ * tagged with the variants it belongs to ("KEE", "PVC / TPO").
+ * Paths outside the variant folders (e.g. the shared spec) pass through.
+ */
+export function collapseAnchorModelFiles(
+  model: AnchorModel,
+  paths: string[],
+  etags: Record<string, string>
+): Array<{ path: string; variants: string[] | null }> {
+  const variantOf = (path: string) => model.variants.find((v) => path.startsWith(v.folder + "/"));
+  const groups = new Map<string, { path: string; labels: string[] }>();
+  const out: Array<{ path: string; variants: string[] | null }> = [];
+
+  for (const path of paths) {
+    const v = variantOf(path);
+    if (!v) {
+      out.push({ path, variants: null });
+      continue;
+    }
+    const rel = path.slice(v.folder.length + 1).toLowerCase();
+    const key = `${rel}|${etags[path] || `path:${path}`}`;
+    const g = groups.get(key);
+    if (g) {
+      if (!g.labels.includes(v.label)) g.labels.push(v.label);
+    } else groups.set(key, { path, labels: [v.label] });
+  }
+
+  const all = model.variants.length;
+  const order = (label: string) => model.variants.findIndex((v) => v.label === label);
+  for (const g of groups.values()) {
+    const labels = g.labels.sort((a, b) => order(a) - order(b));
+    out.push({ path: g.path, variants: labels.length >= all ? null : labels });
+  }
+  return out;
+}
+
 export const SERIES_ROOTS_BY_SERIES: Record<string, string[]> = {
   // Solutions
   HVAC: ["solutions/hvac"],

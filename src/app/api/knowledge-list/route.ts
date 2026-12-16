@@ -34,7 +34,10 @@ function isInternalPath(path: string) {
 async function listRecursive(bucket: string, prefix: string) {
   const root = cleanPrefix(prefix);
   const dates: Record<string, string> = {};
-  if (!root) return { paths: [] as string[], dates };
+  // Content hash per file, so callers can spot the same sheet saved in
+  // several folders (the U-anchor membrane variants share most documents).
+  const etags: Record<string, string> = {};
+  if (!root) return { paths: [] as string[], dates, etags };
 
   const out: string[] = [];
   const queue: string[] = [root];
@@ -74,6 +77,8 @@ async function listRecursive(bucket: string, prefix: string) {
           // Last time the file was written (a Replace bumps it).
           const when = item.updated_at || item.created_at;
           if (when) dates[fullPath] = when;
+          const etag = String(item.metadata?.eTag || "").replace(/"/g, "");
+          if (etag) etags[fullPath] = etag;
         }
       }
 
@@ -82,7 +87,7 @@ async function listRecursive(bucket: string, prefix: string) {
     }
   }
 
-  return { paths: Array.from(new Set(out)).sort(), dates };
+  return { paths: Array.from(new Set(out)).sort(), dates, etags };
 }
 
 export async function GET(req: Request) {
@@ -94,14 +99,18 @@ export async function GET(req: Request) {
     if (!prefix) return NextResponse.json({ paths: [] }, { status: 200 });
 
     // ✅ Always list using admin (works on mobile even without cookies)
-    const { paths, dates } = await listRecursive("knowledge", prefix);
+    const { paths, dates, etags } = await listRecursive("knowledge", prefix);
 
     // ✅ IMPORTANT: if you want this endpoint to be public, filter internal here
     const publicOnly = paths.filter((p) => !isInternalPath(p));
     const publicDates: Record<string, string> = {};
-    for (const p of publicOnly) if (dates[p]) publicDates[p] = dates[p];
+    const publicEtags: Record<string, string> = {};
+    for (const p of publicOnly) {
+      if (dates[p]) publicDates[p] = dates[p];
+      if (etags[p]) publicEtags[p] = etags[p];
+    }
 
-    return NextResponse.json({ paths: publicOnly, dates: publicDates }, { status: 200 });
+    return NextResponse.json({ paths: publicOnly, dates: publicDates, etags: publicEtags }, { status: 200 });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || String(e) }, { status: 500 });
   }

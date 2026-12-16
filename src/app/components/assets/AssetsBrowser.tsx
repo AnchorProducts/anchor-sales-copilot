@@ -21,6 +21,9 @@ import {
   sharedFilesForPrefixes,
   mergedFoldersForProduct,
   isFolderLike,
+  anchorModelForName,
+  siblingVariantFolders,
+  collapseAnchorModelFiles,
 } from "@/lib/assets/storagePrefixes";
 import { getViewAs } from "@/lib/role/viewAs";
 import { useToolAccess } from "@/lib/role/useToolAccess";
@@ -128,6 +131,7 @@ function slugify(input: string) {
 async function fetchTackleBoxFileCount(product: ProductRow, accessToken: string): Promise<number> {
   const candidates = prefixCandidatesForProduct(product);
 
+  const etags: Record<string, string> = {};
   const list = async (prefix: string): Promise<string[]> => {
     const res = await fetch(`/api/knowledge-list?prefix=${encodeURIComponent(prefix)}`, {
       method: "GET",
@@ -137,6 +141,7 @@ async function fetchTackleBoxFileCount(product: ProductRow, accessToken: string)
     });
     if (!res.ok) return [];
     const json = await res.json().catch(() => ({}));
+    Object.assign(etags, (json?.etags as Record<string, string>) || {});
     return ((json?.paths as string[]) || []).filter((p) => !isFolderLike(p));
   };
 
@@ -158,6 +163,19 @@ async function fetchTackleBoxFileCount(product: ProductRow, accessToken: string)
     } catch {
       // a missing merged folder just adds nothing
     }
+  }
+
+  // U-anchor model: every membrane variant's folder, identical sheets counted once.
+  const anchorModel = anchorModelForName(product.name);
+  if (anchorModel) {
+    for (const folder of siblingVariantFolders(product.name)) {
+      try {
+        paths = [...paths, ...(await list(folder))];
+      } catch {
+        // a missing variant folder just adds nothing
+      }
+    }
+    paths = collapseAnchorModelFiles(anchorModel, paths, etags).map((c) => c.path);
   }
 
   const unique = new Set<string>([...paths, ...sharedFilesForPrefixes(candidates)]);
@@ -703,7 +721,23 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
     const groups: Record<string, ProductRow[]> = {};
     for (const cat of ANCHOR_CATEGORIES) groups[cat.key] = [];
     const other: ProductRow[] = [];
+    // Membrane variants of one U-anchor model (U2400 EPDM/KEE/PVC/TPO) share
+    // their documents, so they render as a single model card; it opens the
+    // first variant's tackle box, which lists all variants' files.
+    const rank = (p: ProductRow) => {
+      const am = anchorModelForName(p.name);
+      return am ? am.variants.findIndex((v) => v.name === p.name.trim()) : 0;
+    };
+    const modelPick = new Map<string, ProductRow>();
     for (const p of anchorRows) {
+      const am = anchorModelForName(p.name);
+      if (!am) continue;
+      const cur = modelPick.get(am.model);
+      if (!cur || rank(p) < rank(cur)) modelPick.set(am.model, p);
+    }
+    for (const p of anchorRows) {
+      const am = anchorModelForName(p.name);
+      if (am && modelPick.get(am.model) !== p) continue;
       const key = classifyAnchor(p);
       if (key && groups[key]) groups[key].push(p);
       else other.push(p);
@@ -1188,15 +1222,24 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
                         {!isCollapsed && (
                           <div className="grid gap-2">
                             {items.length > 0 ? (
-                              items.map((p) => (
-                                <SolutionCard
-                                  key={p.id}
-                                  product={p}
-                                  openLabel={t("open")}
-                                  title={t("openTackleBox")}
-                                  fileCount={counts[p.id]}
-                                />
-                              ))
+                              items.map((p) => {
+                                const am = anchorModelForName(p.name);
+                                return (
+                                  <SolutionCard
+                                    key={p.id}
+                                    product={p}
+                                    openLabel={t("open")}
+                                    title={t("openTackleBox")}
+                                    displayName={am?.title}
+                                    subtitle={
+                                      am && am.variants.length > 1
+                                        ? am.variants.map((v) => v.label).join(" · ")
+                                        : undefined
+                                    }
+                                    fileCount={counts[p.id]}
+                                  />
+                                );
+                              })
                             ) : (
                               <div className="rounded-[14px] border border-black/10 bg-[var(--surface-soft)] p-4 text-[12px] text-[var(--anchor-gray)]">
                                 Coming soon — {cat.label} products will appear here.
@@ -1254,12 +1297,14 @@ function SolutionCard({
   openLabel,
   title,
   displayName,
+  subtitle,
   fileCount,
 }: {
   product: ProductRow;
   openLabel: string;
   title: string;
   displayName?: string;
+  subtitle?: string;
   fileCount?: number;
 }) {
   return (
@@ -1272,8 +1317,12 @@ function SolutionCard({
         <div className="min-w-0">
           <div className="text-sm font-semibold text-black break-words">{displayName || product.name}</div>
           <div className="mt-0.5 text-[12px] text-[var(--anchor-gray)] truncate">
-            {product.series ? `Series: ${product.series}` : ""}
-            {product.section ? ` • ${product.section}` : ""}
+            {subtitle ?? (
+              <>
+                {product.series ? `Series: ${product.series}` : ""}
+                {product.section ? ` • ${product.section}` : ""}
+              </>
+            )}
           </div>
         </div>
 

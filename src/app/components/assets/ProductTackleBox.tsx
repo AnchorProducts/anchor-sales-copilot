@@ -6,7 +6,15 @@ import { supabaseBrowser } from "@/lib/supabase/browser";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "@/lib/i18n/useTranslation";
 import { SOLUTION_CATALOG, SOLUTION_CATEGORIES } from "@/lib/solutions/solutionCatalog";
-import { prefixCandidatesForProduct, sharedFilesForPrefixes, mergedFoldersForProduct, SHARED_FILE_TITLES } from "@/lib/assets/storagePrefixes";
+import {
+  prefixCandidatesForProduct,
+  sharedFilesForPrefixes,
+  mergedFoldersForProduct,
+  SHARED_FILE_TITLES,
+  anchorModelForName,
+  siblingVariantFolders,
+  collapseAnchorModelFiles,
+} from "@/lib/assets/storagePrefixes";
 import { getViewAs } from "@/lib/role/viewAs";
 import { compressImages } from "@/lib/media/compressImage";
 import { isArchivePath, withArchivePrefix } from "@/lib/library/archive";
@@ -16,6 +24,9 @@ import { ShareCartButton, ShareDialog } from "./ShareCart";
 
 function catalogDisplayName(rawName: string | undefined | null): string {
   if (!rawName) return "";
+  // U-anchor membrane variants share one tackle box, titled by model ("U2400").
+  const anchorModel = anchorModelForName(rawName);
+  if (anchorModel) return anchorModel.title;
   const n = String(rawName).toLowerCase().trim();
   const slug = n.replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   // Prefer a catalog item whose label or legacyName matches this DB row,
@@ -381,7 +392,8 @@ async function fetchKnowledgePaths(supabase: ReturnType<typeof supabaseBrowser>,
 
   const paths = ((json?.paths as string[]) || []).filter((p) => !isFolderLike(p));
   const dates = (json?.dates as Record<string, string>) || {};
-  return { paths, dates };
+  const etags = (json?.etags as Record<string, string>) || {};
+  return { paths, dates, etags };
 }
 
 // "Nov 24, 2026" — the date a sheet was last uploaded or replaced.
@@ -624,6 +636,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       let pickedPrefix = candidates[0] || "";
       let paths: string[] = [];
       const dates: Record<string, string> = {};
+      const etags: Record<string, string> = {};
 
       for (const candidate of candidates) {
         try {
@@ -632,6 +645,7 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
             pickedPrefix = candidate;
             paths = got.paths;
             Object.assign(dates, got.dates);
+            Object.assign(etags, got.etags);
             break;
           }
         } catch (e) {
@@ -652,6 +666,26 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
         }
       }
 
+      // U-anchor model: the other membrane variants' folders, with identical
+      // sheets collapsed and variant-specific files tagged ("Product Image — KEE").
+      const anchorModel = anchorModelForName((p as ProductRow).name);
+      const variantTags: Record<string, string> = {};
+      if (anchorModel) {
+        for (const folder of siblingVariantFolders((p as ProductRow).name)) {
+          try {
+            const got = await fetchKnowledgePaths(supabase, folder);
+            paths = [...paths, ...got.paths];
+            Object.assign(dates, got.dates);
+            Object.assign(etags, got.etags);
+          } catch (e) {
+            console.warn("knowledge-list failed for variant folder:", folder, e);
+          }
+        }
+        const collapsed = collapseAnchorModelFiles(anchorModel, paths, etags);
+        paths = collapsed.map((c) => c.path);
+        for (const c of collapsed) if (c.variants) variantTags[c.path] = c.variants.join(" / ");
+      }
+
       // Files shared across many tackle boxes (e.g. the U-anchor master spec)
       paths = Array.from(new Set([...paths, ...sharedFilesForPrefixes(candidates)]));
 
@@ -659,7 +693,9 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
       const derived: AssetRow[] = paths.map((path) => ({
         id: `storage:${path}`,
         product_id: (p as ProductRow).id,
-        title: SHARED_FILE_TITLES[path] || titleFromPath(path),
+        title:
+          (SHARED_FILE_TITLES[path] || titleFromPath(path)) +
+          (variantTags[path] ? ` — ${variantTags[path]}` : ""),
         type: typeFromPath(path),
         category_key: tabFromPath(path), // informational only
         path,
