@@ -81,6 +81,14 @@ export const CARDS: AdminCard[] = [
     icon: "mail",
   },
   {
+    key: "announcements",
+    title: "Announcements",
+    description: "Send a push notification and/or email to everyone, the Anchor team, or external reps — new sheets, products, changes.",
+    badge: "Content",
+    href: "/admin/announcements",
+    icon: "mail",
+  },
+  {
     key: "support",
     title: "Support Queue",
     description: "In-app help requests filed by external and internal reps — read, reply, and close threads.",

@@ -116,3 +116,18 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
   if (!subs || subs.length === 0) return 0;
   return deliver(subs as SubRow[], payload);
 }
+
+// Push to every device of the given users. Returns the number of devices reached.
+export async function sendPushToUserIds(userIds: string[], payload: PushPayload): Promise<number> {
+  if (!configure() || userIds.length === 0) return 0;
+  let reached = 0;
+  // .in() lists go in the URL; chunk to keep it short.
+  for (let i = 0; i < userIds.length; i += 100) {
+    const { data: subs } = await supabaseAdmin
+      .from("push_subscriptions")
+      .select("id,endpoint,p256dh,auth")
+      .in("user_id", userIds.slice(i, i + 100));
+    if (subs?.length) reached += await deliver(subs as SubRow[], payload);
+  }
+  return reached;
+}
