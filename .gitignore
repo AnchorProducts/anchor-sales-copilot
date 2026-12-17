@@ -45,3 +45,8 @@ public/worker-*.js
 
 # supabase CLI cache (version check etc.)
 supabase/.temp/
+
+# Carlisle contact data (partner names, emails, cell numbers): kept local, never on GitHub.
+# Run the seed once in the Supabase SQL editor; see ADMIN-SOP 6.17.
+supabase/migrations/20261217_000002_seed_carlisle_contacts.sql
+scripts/build_carlisle_contacts.py

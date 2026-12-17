@@ -41,6 +41,7 @@ const LINKS: { value: string; label: string }[] = [
   { value: "/assets", label: "Resource Library" },
   { value: "/dashboard", label: "Dashboard" },
   { value: "/social", label: "Social Library" },
+  { value: "/oem-contacts", label: "OEM Partner Contacts" },
   { value: "/marketing-orders", label: "Marketing Store" },
 ];
 

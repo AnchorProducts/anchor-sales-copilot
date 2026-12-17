@@ -89,6 +89,14 @@ export const CARDS: AdminCard[] = [
     icon: "mail",
   },
   {
+    key: "oem-contacts",
+    title: "OEM Partner Contacts",
+    description: "Add, edit and delete OEM partner companies (Carlisle and others): rep firms, people, distributors and pricing contacts by territory.",
+    badge: "Content",
+    href: "/admin/oem-contacts",
+    icon: "phone",
+  },
+  {
     key: "support",
     title: "Support Queue",
     description: "In-app help requests filed by external and internal reps — read, reply, and close threads.",

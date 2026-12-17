@@ -122,6 +122,15 @@ export const SALES_TOOLS: SalesTool[] = [
     audiences: ["internal"],
   },
   {
+    // Who to call at our OEM partners: rep firm, distributors and pricing
+    // contact by state, for every OEM partner admins add. Internal only (the API enforces it).
+    key: "oem-contacts",
+    label: "OEM Partner Contacts",
+    description: "OEM partners' rep firms, approved distributors and pricing contacts by state, opening on the rep's own states.",
+    icon: "phone",
+    audiences: ["internal"],
+  },
+  {
     key: "marketing-orders",
     label: "Marketing Orders",
     description: "Order samples, printables, swag, and other marketing collateral.",

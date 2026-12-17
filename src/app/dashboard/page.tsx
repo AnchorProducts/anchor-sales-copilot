@@ -702,6 +702,7 @@ export default function DashboardPage() {
       // internal gets the calendar as a card under Quick Actions instead.
       actions.push({ key: "showcase", href: "/dashboard/showcase", label: "Mobile Showcase", desc: "The showcase calendar and requests, plus stops and photos from the road.", icon: "calendar", badge: "Showcase" });
       actions.push({ key: "social", href: "/social", label: "Social Library", desc: "Ready-made LinkedIn and Facebook posts to share from your own profile.", icon: "share", badge: "Social" });
+      actions.push({ key: "oem-contacts", href: "/oem-contacts", label: "OEM Partner Contacts", desc: "OEM rep firms, distributors and pricing contacts for your states.", icon: "phone", badge: "Contacts" });
     }
   } else {
     if (heroLink !== "/chat") {
@@ -714,6 +715,7 @@ export default function DashboardPage() {
       // commission) are intentionally hidden — open them via "View app as".
       actions.push({ key: "consults",   href: "/dashboard/opportunities",      label: "Active Consults",      desc: "Triage rooftop equipment consults submitted by external reps.", icon: "clipboard", badge: "Triage" });
       actions.push({ key: "social",     href: "/social",                       label: "Social Library",       desc: "See the ready-made posts reps share. Posts are edited on anchorp.com.", icon: "share", badge: "Social" });
+      actions.push({ key: "oem-contacts", href: "/oem-contacts",                label: "OEM Partner Contacts", desc: "OEM rep firms, distributors and pricing contacts by state.", icon: "phone", badge: "Contacts" });
       actions.push({ key: "admin",      href: "/admin",                        label: "Admin Console",        desc: "Configure sales reps, view user activity, projects, claims, and assessments.", icon: "shield", badge: "Admin" });
       if (toolGrants.has("showcase")) {
         actions.push({ key: "showcase", href: "/dashboard/showcase", label: "Mobile Showcase", desc: "The showcase calendar and requests, plus stops and photos from the road.", icon: "calendar", badge: "Showcase" });

@@ -377,6 +377,16 @@ The internal calendar of where the truck is booked. It's separate from the publi
 
 Manufacturer reps and independent consultants. Reachable from the Analytics navbar. This is where the commission tag on non-app contacts lives.
 
+### 6.17 OEM Partner Contacts — `/admin/oem-contacts`
+
+Who internal reps call at each OEM partner, by territory: the rep firm and its people, the approved distributors, and the partner's own team (Carlisle calls it the pricing team, with a pricing analyst for each territory). Reps see it under **OEM Partner Contacts** in the App (`/oem-contacts`) and **Contacts** on anchorp.com (`/portal/contacts`). It opens on the states they cover under Sales Reps. Both read the same tables, so a save here goes live in both places at once.
+
+- **Add company** adds another OEM. Name what its team and its per-territory contact are called. Then add its team, then its territories and the people in each one.
+- **Delete** asks twice. Deleting a company takes its territories, people and team with it.
+- This list is separate from 6.16. That one is for tracking reps' app activity; this one is the call list for our own sales team.
+
+> **Database step:** run `supabase/migrations/20261217_000001_oem_partner_contacts.sql`, then `20261217_000002_seed_carlisle_contacts.sql`, once in the Supabase SQL editor. Until then the page says to. The second file loads Carlisle from their Feb 2026 sheet, and it does nothing if Carlisle is already there. To reload from a new Carlisle sheet: delete Carlisle here, run `python3 scripts/build_carlisle_contacts.py "<sheet>.xlsx"`, and run the regenerated second file.
+
 ---
 
 ## 7 — Your operating rhythm
