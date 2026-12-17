@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppNavbar } from "@/app/components/ui/AppNavbar";
 import Link from "next/link";
+import { useViewAs } from "@/lib/role/viewAs";
 import { Segmented, Surface } from "@/app/components/ui/kit";
 import OemPartnerDirectory from "@/app/components/oemContacts/OemPartnerDirectory";
 import type { OemDirectoryResponse } from "@/lib/oemContacts/shared";
@@ -54,7 +55,9 @@ export default function OemContactsPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const oems = state.kind === "ready" ? state.data.oems : [];
   const oem = oems.find((o) => o.id === picked) ?? oems[0] ?? null;
-  const canEdit = state.kind === "ready" && state.data.canEdit;
+  // Admins only — and an admin using "View as" sees what that role sees.
+  const viewAs = useViewAs();
+  const canEdit = state.kind === "ready" && state.data.canEdit && (!viewAs || viewAs === "admin");
 
   return (
     <main className="ds-page">

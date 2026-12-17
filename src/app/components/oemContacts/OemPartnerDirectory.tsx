@@ -12,6 +12,7 @@ import {
   type OemTerritory,
   type SalesRegion,
 } from "@/lib/oemContacts/shared";
+import { citiesFor } from "@/lib/oemContacts/cities";
 
 // The OEM partner directory for one company: for each territory, the OEM's rep
 // firm and its people, the approved distributors, and the OEM team member who
@@ -50,19 +51,24 @@ export default function OemPartnerDirectory({
 
   const picked = salesRegions.find((r) => r.id === salesRegion) ?? null;
 
+  // The lists hold no cities, so a city searched for stands for its state.
+  const cities = useMemo(() => citiesFor(q), [q]);
+
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
+    const cityStates = new Set(cities.map((c) => c.state));
     return oem.territories.filter((t) => {
       if (region) {
         if (!t.states.includes(region)) return false;
       } else if (picked) {
         if (!t.states.some((s) => picked.states.includes(s))) return false;
-      } else if (scope === "mine" && !t.states.some((s) => mine.has(s))) {
+      } else if (scope === "mine" && !needle && !t.states.some((s) => mine.has(s))) {
+        // A search looks past "My states": a city or a firm elsewhere still turns up.
         return false;
       }
-      return !needle || territoryHaystack(t).includes(needle);
+      return !needle || territoryHaystack(t).includes(needle) || t.states.some((s) => cityStates.has(s));
     });
-  }, [oem, q, region, picked, scope, mine]);
+  }, [oem, q, cities, region, picked, scope, mine]);
 
   const people = shown.reduce((n, t) => n + t.contacts.length, 0);
 
@@ -144,6 +150,11 @@ export default function OemPartnerDirectory({
         <p className="text-[12px] text-[var(--anchor-gray)]">
           {shown.length} {shown.length === 1 ? "territory" : "territories"} · {people} {people === 1 ? "person" : "people"}
           {picked && ` · Anchor ${picked.region}: ${picked.states.join(", ")}`}
+          {cities.length > 0 &&
+            ` · ${cities
+              .slice(0, 4)
+              .map((c) => `${c.name} is in ${REGION_NAMES[c.state] || c.state}`)
+              .join("; ")}${cities.length > 4 ? `; +${cities.length - 4} more` : ""}`}
         </p>
       </Surface>
 
