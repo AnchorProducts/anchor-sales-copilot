@@ -808,8 +808,8 @@ export const SOP_SECTIONS: SopSection[] = [
       {
         heading: "Tiles internal staff see",
         bullets: [
-          "**Resource Library**, **Open Copilot**, **Talk to a Rep or Request a Quote**, **Notable Project**, **Marketing Orders**.",
-          "**Active Consults** — internal only.",
+          "**Resource Library**, **Open Copilot**, **Notable Project**, **Marketing Orders**.",
+          "**Active Consults** — internal only. Anchor staff are the reps, so they don't get **Talk to a Rep or Request a Quote**; that tile is for outside reps.",
           "**Mobile Showcase** — only for people assigned in Manage tools.",
           "**Rooftop Equipment Audit** — greyed out, \"Soon\".",
         ],
@@ -850,7 +850,7 @@ export const SOP_SECTIONS: SopSection[] = [
     where: "/dashboard/get-started",
     href: "/dashboard/get-started",
     summary:
-      "**Talk to a Rep or Request a Quote** splits into two forms: **I'm new to Anchor → Start a consult** and **I already work with Anchor → Request a quote**. Internal staff and outside reps use the same forms.",
+      "**Talk to a Rep or Request a Quote** splits into two forms: **I'm new to Anchor → Start a consult** and **I already work with Anchor → Request a quote**. Outside reps reach it from their dashboard; Anchor staff work consults from **Active Consults** instead.",
     blocks: [
       {
         heading: "Start a consult",

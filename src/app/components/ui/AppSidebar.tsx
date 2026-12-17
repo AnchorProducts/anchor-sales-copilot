@@ -144,7 +144,10 @@ export function AppSidebar() {
             these in admin view — they must "View app as" a sales role. */}
         {(role === "external_rep" || role === "anchor_rep") && (
           <>
-            <NavLink href="/dashboard/get-started" kind="clipboard" label="Talk to a Rep / Quote" active={isPath("/dashboard/get-started") || (isExternal && isPath("/dashboard/opportunities/new")) || isPath("/dashboard/project-intake")} />
+            {/* Outside reps only — Anchor's own reps work consults from Active Consults. */}
+            {isExternal && (
+              <NavLink href="/dashboard/get-started" kind="clipboard" label="Talk to a Rep / Quote" active={isPath("/dashboard/get-started") || isPath("/dashboard/opportunities/new") || isPath("/dashboard/project-intake")} />
+            )}
             <NavLink href="/dashboard/notable-projects/new" kind="camera" label="Notable Project" active={isPath("/dashboard/notable-projects")} />
             <NavLink href="/marketing-orders" kind="package" label="Marketing Orders" active={isPath("/marketing-orders")} />
             <NavLink href="/dashboard/commission/new" kind="wallet" label="Commission Claim Form" active={isPath("/dashboard/commission")} />

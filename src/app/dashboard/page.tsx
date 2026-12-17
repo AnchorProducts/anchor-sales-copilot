@@ -616,8 +616,10 @@ export default function DashboardPage() {
     : [];
   // Drop any hero feature whose underlying tool the admin deactivated for this
   // audience, so the hero never promotes a tile that's hidden below.
+  // For an internal rep the "consults" hero is Active Consults itself, not the
+  // external quote/consult tile it stands for on the other side of the app.
   const allowedFeatures: HeroFeatureKey[] = allowedFeaturesRaw.filter(
-    (f) => !isSalesToolHidden(HERO_FEATURE_TO_TOOL_KEY[f] ?? f)
+    (f) => !isSalesToolHidden(f === "consults" && !isExternal ? "consults" : HERO_FEATURE_TO_TOOL_KEY[f] ?? f)
   );
 
   const resolvedFeature: HeroFeatureKey | null =
@@ -684,7 +686,11 @@ export default function DashboardPage() {
     // Sales personas get the workspace tools plus the submission forms.
     actions.push({ key: "assets",     href: "/assets",                       label: t("assetManagement"),     desc: t("assetManagementDesc"),     icon: "library",  badge: "Library"    });
     actions.push({ key: "chat",       href: "/chat",                         label: t("openCopilot"),         desc: "Get solution recommendations and next steps.", icon: "sparkles", badge: "AI" });
-    actions.push({ key: "project",    href: "/dashboard/get-started",        label: "Talk to a Rep or Request a Quote", desc: "New to Anchor or an existing customer — we'll route you to the right form.", icon: "clipboard", badge: "Projects" });
+    // Outside reps only. Anchor's own reps ARE the reps — they work consults
+    // from Active Consults rather than asking someone to talk to them.
+    if (isExternal) {
+      actions.push({ key: "project",  href: "/dashboard/get-started",        label: "Talk to a Rep or Request a Quote", desc: "New to Anchor or an existing customer — we'll route you to the right form.", icon: "clipboard", badge: "Projects" });
+    }
     actions.push({ key: "rooftop",    href: "/rooftop",                      label: t("rooftopAudit"),        desc: "Coming soon — temporarily unavailable.", icon: "shield",   badge: "Soon", comingSoon: true });
     actions.push({ key: "notable",    href: "/dashboard/notable-projects/new", label: t("notableProject"),    desc: "Submit a notable rooftop project for the showcase.", icon: "camera", badge: "Notable" });
     actions.push({ key: "marketing-orders", href: "/marketing-orders",        label: "Marketing Orders",     desc: "Order samples, printables, swag, and other marketing collateral.", icon: "package", badge: "Marketing" });

@@ -49,9 +49,9 @@ export const SALES_TOOLS: SalesTool[] = [
     // (quote) for existing customers. Deactivating this hides both from the tile.
     key: "project",
     label: "Talk to a Rep or Request a Quote",
-    description: "One tile fronting the Rooftop Equipment Consult (new to Anchor) and Project Intake quote (existing customer) forms.",
+    description: "One tile fronting the Rooftop Equipment Consult (new to Anchor) and Project Intake quote (existing customer) forms. Outside reps only: Anchor's reps work consults from Active Consults.",
     icon: "clipboard",
-    audiences: ["internal", "external"],
+    audiences: ["external"],
   },
   {
     key: "rooftop",
