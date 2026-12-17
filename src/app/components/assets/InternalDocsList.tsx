@@ -157,41 +157,28 @@ export default function InternalDocsList({ productId }: { productId: string }) {
   const isAccessories = (product?.name || "").trim().toLowerCase() === "accessories";
 
   return (
-    <main className="min-h-dvh bg-[#F6F7F8] text-black">
-      <header className="sticky top-0 z-30 bg-[#047835] pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/assets"
-              className="inline-flex shrink-0 items-center"
-              title="Back to Resource Library"
-            >
-              <img src="/anchorp.svg" alt="Anchor Products" className="ds-logo" />
-            </Link>
-
-            <div className="leading-tight min-w-0">
-              <div className="text-sm font-semibold tracking-wide truncate text-white">Internal documents</div>
-              <div className="text-[12px] text-white/75 truncate">{product?.name || "Internal list"}</div>
-            </div>
-          </div>
-
+    // ds-page: clears the desktop sidebar and, on phones, the status bar and the
+    // bottom nav — this page used to draw its own full-width header and sat
+    // under the sidebar.
+    <main className="ds-page">
+      <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6">
+        <header className="min-w-0">
           <Link
             href="/assets"
-            className="shrink-0 inline-flex items-center rounded-xl bg-white/10 px-3 py-2 text-[12px] font-semibold text-white border border-white/15 hover:bg-white/15 transition"
+            className="hidden text-[13px] font-semibold text-[var(--anchor-green)] hover:underline lg:inline-block"
           >
-            Resource Library
+            ← Resource Library
           </Link>
-        </div>
-      </header>
+          <h1 className="mt-1 break-words text-[28px] font-bold leading-tight tracking-[-0.035em] text-black sm:text-[34px]">
+            {product?.name || "Internal documents"}
+          </h1>
+          <p className="mt-1 text-[15px] leading-snug text-[var(--anchor-gray)]">Internal only. Tap a document to open it.</p>
+        </header>
 
-      <div className="mx-auto max-w-5xl px-5 py-6 space-y-4">
-        <section className="rounded-3xl border border-black/10 bg-white p-5 shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold text-black">Documents</div>
-              <div className="mt-1 text-sm text-[#76777B]">Internal-only list. Click to download.</div>
-            </div>
-            <div className="text-[12px] text-black/50 shrink-0">
+        <section className="rounded-[20px] border border-black/[0.07] bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[17px] font-semibold text-black">Documents</h2>
+            <div className="shrink-0 text-[12px] text-black/50">
               {!loading && !error ? `${assets.length} item${assets.length === 1 ? "" : "s"}` : ""}
             </div>
           </div>
@@ -238,7 +225,7 @@ export default function InternalDocsList({ productId }: { productId: string }) {
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-black truncate">{a.title || "Untitled"}</div>
+            <div className="break-words text-[15px] font-semibold text-black">{a.title || "Untitled"}</div>
             <div className="mt-1 text-[12px] text-[#76777B] truncate">
               {a.category_key || a.type} • {a.visibility}
             </div>
@@ -267,7 +254,7 @@ export default function InternalDocsList({ productId }: { productId: string }) {
         {/* Accessories fills itself from its storage folder, so it gets a note
             instead of the rep-agreement upload form. */}
         {isAccessories && (
-          <section className="rounded-3xl border border-black/10 bg-white p-5 text-sm text-[#76777B] shadow-sm">
+          <section className="rounded-[20px] border border-black/[0.07] bg-white p-4 text-sm text-[#76777B] shadow-sm sm:p-5">
             Every accessory data sheet, internal only. New sheets show up here as soon as they&apos;re added to the{" "}
             <span className="font-semibold text-black">accessories-fastners</span> folder in storage.
           </section>
