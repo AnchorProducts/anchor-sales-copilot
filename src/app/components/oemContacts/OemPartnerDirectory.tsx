@@ -4,25 +4,38 @@ import { useMemo, useState } from "react";
 import { Segmented, Surface } from "@/app/components/ui/kit";
 import {
   REGION_NAMES,
+  salesRegionsFor,
   telHref,
   territoryHaystack,
   type OemDirectory,
   type OemTeamMember,
   type OemTerritory,
+  type SalesRegion,
 } from "@/lib/oemContacts/shared";
 
 // The OEM partner directory for one company: for each territory, the OEM's rep
 // firm and its people, the approved distributors, and the OEM team member who
 // covers it (Carlisle: the pricing analyst). Opens on the states the rep covers
-// (Admin → Sales Reps) when they have any. The website's OemContacts.tsx is the
-// same screen — keep them in step.
+// (Admin → Sales Reps) when they have any, and can be narrowed to one of
+// Anchor's live sales regions (the sales map on anchorp.com) or one state. The
+// website's OemContacts.tsx is the same screen — keep them in step.
 
 type Scope = "mine" | "all";
 
-export default function OemPartnerDirectory({ oem, myStates }: { oem: OemDirectory; myStates: string[] }) {
+export default function OemPartnerDirectory({
+  oem,
+  myStates,
+  salesRegions,
+}: {
+  oem: OemDirectory;
+  myStates: string[];
+  salesRegions: SalesRegion[];
+}) {
   const mine = useMemo(() => new Set(myStates.map((s) => s.toUpperCase())), [myStates]);
   const hasMine = useMemo(() => oem.territories.some((t) => t.states.some((s) => mine.has(s))), [oem, mine]);
   const [scope, setScope] = useState<Scope>(hasMine ? "mine" : "all");
+  // At most one of these is set; each clears the other.
+  const [salesRegion, setSalesRegion] = useState("");
   const [region, setRegion] = useState("");
   const [q, setQ] = useState("");
 
@@ -35,17 +48,21 @@ export default function OemPartnerDirectory({ oem, myStates }: { oem: OemDirecto
 
   const team = useMemo(() => new Map(oem.team.map((p) => [p.id, p])), [oem]);
 
+  const picked = salesRegions.find((r) => r.id === salesRegion) ?? null;
+
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return oem.territories.filter((t) => {
       if (region) {
         if (!t.states.includes(region)) return false;
+      } else if (picked) {
+        if (!t.states.some((s) => picked.states.includes(s))) return false;
       } else if (scope === "mine" && !t.states.some((s) => mine.has(s))) {
         return false;
       }
       return !needle || territoryHaystack(t).includes(needle);
     });
-  }, [oem, q, region, scope, mine]);
+  }, [oem, q, region, picked, scope, mine]);
 
   const people = shown.reduce((n, t) => n + t.contacts.length, 0);
 
@@ -56,10 +73,11 @@ export default function OemPartnerDirectory({ oem, myStates }: { oem: OemDirecto
           {hasMine && (
             <Segmented
               ariaLabel="Which territories"
-              value={region ? null : scope}
+              value={region || picked ? null : scope}
               onChange={(v) => {
                 setScope(v);
                 setRegion("");
+                setSalesRegion("");
               }}
               options={[
                 { value: "mine", label: `My states (${myStates.join(", ")})` },
@@ -67,16 +85,42 @@ export default function OemPartnerDirectory({ oem, myStates }: { oem: OemDirecto
               ]}
             />
           )}
+          {salesRegions.length > 0 && (
+            <>
+              <label className="sr-only" htmlFor="oem-sales-region">
+                Anchor sales region
+              </label>
+              <select
+                id="oem-sales-region"
+                value={picked ? salesRegion : ""}
+                onChange={(e) => {
+                  setSalesRegion(e.target.value);
+                  setRegion("");
+                }}
+                className="h-9 max-w-full rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black"
+              >
+                <option value="">Any Anchor sales region</option>
+                {salesRegions.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name ? `${r.region} — ${r.name}` : r.region}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <label className="sr-only" htmlFor="oem-region">
             State or province
           </label>
           <select
             id="oem-region"
             value={region}
-            onChange={(e) => setRegion(e.target.value)}
+            onChange={(e) => {
+              setRegion(e.target.value);
+              setSalesRegion("");
+            }}
             className="h-9 rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black"
           >
-            <option value="">{hasMine && scope === "mine" ? "Pick a state…" : "Every state & province"}</option>
+            <option value="">{hasMine && scope === "mine" && !picked ? "Pick a state…" : "Every state & province"}</option>
             {regionOptions.map((r) => (
               <option key={r.code} value={r.code}>
                 {r.name}
@@ -99,6 +143,7 @@ export default function OemPartnerDirectory({ oem, myStates }: { oem: OemDirecto
         </div>
         <p className="text-[12px] text-[var(--anchor-gray)]">
           {shown.length} {shown.length === 1 ? "territory" : "territories"} · {people} {people === 1 ? "person" : "people"}
+          {picked && ` · Anchor ${picked.region}: ${picked.states.join(", ")}`}
         </p>
       </Surface>
 
@@ -115,6 +160,7 @@ export default function OemPartnerDirectory({ oem, myStates }: { oem: OemDirecto
               assigned={t.teamContactId ? team.get(t.teamContactId) ?? null : null}
               assignedLabel={oem.territoryContactLabel}
               inbox={oem.teamInbox}
+              anchorRegions={salesRegionsFor(t, salesRegions)}
             />
           ))}
         </div>
@@ -136,11 +182,13 @@ function TerritoryCard({
   assigned,
   assignedLabel,
   inbox,
+  anchorRegions,
 }: {
   t: OemTerritory;
   assigned: OemTeamMember | null;
   assignedLabel: string;
   inbox: string | null;
+  anchorRegions: SalesRegion[];
 }) {
   return (
     <Surface className="flex flex-col overflow-hidden">
@@ -179,6 +227,14 @@ function TerritoryCard({
       </ul>
 
       <div className="space-y-2 bg-[var(--mo-fill)]/50 px-4 py-3 text-[13px]">
+        {anchorRegions.length > 0 && (
+          <div>
+            <span className="font-semibold text-black">Anchor {anchorRegions.length === 1 ? "team" : "teams"}: </span>
+            <span className="text-[var(--anchor-gray)]">
+              {anchorRegions.map((r) => (r.name ? `${r.name} (${r.region})` : r.region)).join(" · ")}
+            </span>
+          </div>
+        )}
         {t.distributors && (
           <div>
             <span className="font-semibold text-black">Approved distributors: </span>

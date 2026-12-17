@@ -50,10 +50,36 @@ export type OemDirectory = {
   territories: OemTerritory[];
 };
 
+/** One of Anchor's own sales regions, from the live sales map marketing keeps
+ *  on anchorp.com (Admin → territories; tables site_territory and
+ *  site_territory_area). Read fresh on every load, so adding, removing or
+ *  re-drawing a team — or publishing the draft map — changes the filter at once. */
+export type SalesRegion = {
+  id: string;
+  /** "South Central" */
+  region: string;
+  /** "Robert Alvarez / Nora Mendez" */
+  name: string;
+  /** Two-letter codes, from the map's area codes ("US-TX" -> "TX"). */
+  states: string[];
+};
+
+/** "US-TX" -> "TX", "CA-ON" -> "ON". */
+export function stateFromAreaCode(code: string): string {
+  return String(code || "").trim().toUpperCase().split("-").pop() || "";
+}
+
+/** The Anchor sales regions that cover any part of an OEM territory. */
+export function salesRegionsFor(t: OemTerritory, regions: SalesRegion[]): SalesRegion[] {
+  return regions.filter((r) => r.states.some((s) => t.states.includes(s)));
+}
+
 export type OemDirectoryResponse = {
   oems: OemDirectory[];
   /** States the signed-in rep covers (from Admin → Sales Reps). */
   myStates: string[];
+  /** Anchor's live sales regions, for the "Sales region" filter. */
+  salesRegions: SalesRegion[];
   /** Admins get a link to the editor. */
   canEdit: boolean;
 };

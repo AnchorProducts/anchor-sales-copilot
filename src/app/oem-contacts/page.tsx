@@ -112,7 +112,7 @@ export default function OemContactsPage() {
             Couldn&rsquo;t load the contacts. Pull to refresh or try again in a moment.
           </Surface>
         )}
-        {oem && state.kind === "ready" && <OemPartnerDirectory key={oem.id} oem={oem} myStates={state.data.myStates} />}
+        {oem && state.kind === "ready" && <OemPartnerDirectory key={oem.id} oem={oem} myStates={state.data.myStates} salesRegions={state.data.salesRegions} />}
       </div>
     </main>
   );

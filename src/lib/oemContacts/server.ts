@@ -4,7 +4,7 @@
 // (src/lib/portal/oemContacts.ts).
 
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import type { OemDirectory } from "@/lib/oemContacts/shared";
+import { stateFromAreaCode, type OemDirectory, type SalesRegion } from "@/lib/oemContacts/shared";
 
 type PartnerRow = {
   id: string;
@@ -96,4 +96,36 @@ export async function loadOemDirectory(): Promise<OemDirectory[]> {
         })),
       })),
   }));
+}
+
+/** Anchor's live sales regions, from the sales map marketing keeps on
+ *  anchorp.com (site_territory where active, and its site_territory_area
+ *  rows). The website owns those tables and its draft map (inactive rows); only
+ *  what is live counts here, so publishing a new map changes this at once.
+ *  Never throws: no map means no region filter, not a broken page. */
+export async function loadSalesRegions(): Promise<SalesRegion[]> {
+  try {
+    const [terr, areas] = await Promise.all([
+      supabaseAdmin.from("site_territory").select("id,region,name").eq("active", true).order("position", { ascending: true }),
+      supabaseAdmin.from("site_territory_area").select("territory_id,area_code"),
+    ]);
+    if (terr.error || areas.error) return [];
+    const statesBy = new Map<string, Set<string>>();
+    for (const a of (areas.data ?? []) as { territory_id: string; area_code: string }[]) {
+      const set = statesBy.get(a.territory_id) ?? new Set<string>();
+      const code = stateFromAreaCode(a.area_code);
+      if (code) set.add(code);
+      statesBy.set(a.territory_id, set);
+    }
+    return ((terr.data ?? []) as { id: string; region: string | null; name: string | null }[])
+      .map((t) => ({
+        id: t.id,
+        region: (t.region || "").trim() || "Region",
+        name: (t.name || "").trim(),
+        states: Array.from(statesBy.get(t.id) ?? []).sort(),
+      }))
+      .filter((r) => r.states.length > 0);
+  } catch {
+    return [];
+  }
 }
