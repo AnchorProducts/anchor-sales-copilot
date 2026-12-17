@@ -1770,13 +1770,16 @@ export default function ProductTackleBox({ productId }: { productId: string }) {
                               <button
                                 type="button"
                                 onClick={() => openInline(a)}
-                                className="block aspect-[4/3] w-full bg-white"
+                                // The picture is pinned inside a fixed 4:3 box and scaled
+                                // to fit. In normal flow a tall drawing grew the box to its
+                                // own height, which stretched every card in that row.
+                                className="relative block aspect-[4/3] w-full overflow-hidden bg-white"
                                 aria-label={`View ${a.title || basename(a.path)}`}
                               >
                                 <img
                                   src={imgSrc(a.path)}
                                   alt={a.title || basename(a.path)}
-                                  className="h-full w-full object-contain p-2"
+                                  className="absolute inset-0 h-full w-full object-contain p-2"
                                   loading="lazy"
                                 />
                               </button>
