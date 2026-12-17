@@ -87,6 +87,13 @@ function productHref(p: ProductRow) {
 
 // The Product of the Month pill. Solid green so it reads as a highlight rather
 // than another filter chip — the filter chips only go green when selected.
+// The website's Solution of the Month, scheduled in its portal. A website item
+// that is a whole family here (the app lists each pipe support separately).
+const WEBSITE_URL = "https://anchorp.com";
+const SITE_SLUG_FAMILY: Record<string, string> = {
+  "pipe-support-securement": "Pipe & Conduit Supports",
+};
+
 const potmPillClass =
   "inline-flex max-w-full items-center gap-2 rounded-full bg-[var(--anchor-green)] px-4 py-2 text-left text-[12px] font-semibold text-white shadow-sm transition hover:opacity-90";
 
@@ -242,6 +249,9 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
   // pill survives a section filter or a search that excludes it.
   const [potm, setPotm] = useState<ProductOfMonth | null>(null);
   const [potmProduct, setPotmProduct] = useState<ProductRow | null>(null);
+  // anchorp.com's Solution of the Month, which the pill follows when it can
+  // (see /api/product-of-month). null: not loaded, or the website has none.
+  const [siteFeatured, setSiteFeatured] = useState<{ slug: string; name: string }[] | null>(null);
   const [potmOpen, setPotmOpen] = useState(false);
   // A featured family's tackle boxes, listed under the pill when it is tapped.
   const [potmFamilyOpen, setPotmFamilyOpen] = useState(false);
@@ -297,6 +307,22 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
       alive = false;
     };
   }, [supabase]);
+
+  // The website's featured set. Its schedule flips it on each month's 1st, so
+  // reading it here keeps the library on the same solution with no second
+  // schedule to keep up.
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/product-of-month", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (alive) setSiteFeatured(Array.isArray(j?.featured) && j.featured.length ? j.featured : null);
+      })
+      .catch(() => null);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Resolve a featured product to its row. Hidden or deactivated boxes drop the
   // pill rather than linking people into a tackle box that isn't there.
@@ -763,6 +789,39 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
   // tackle box; a group expands and scrolls to that section. Either resolves to
   // null — and the pill disappears — when its target is no longer on show.
   const potmView = useMemo(() => {
+    // anchorp.com's Solution of the Month comes first. Its items are matched to
+    // tackle boxes by catalog key (the website slug), then by name.
+    if (siteFeatured) {
+      const all = solutionSections.flatMap((s) => s.cards.map((c) => ({ ...c, section: s.label })));
+      const picked: typeof all = [];
+      for (const item of siteFeatured) {
+        const family = SITE_SLUG_FAMILY[item.slug];
+        const hits = family
+          ? all.filter((c) => c.subgroup === family)
+          : all.filter((c) => c.key === `cat:${item.slug}`).length
+          ? all.filter((c) => c.key === `cat:${item.slug}`)
+          : all.filter((c) => norm(c.displayName) === norm(item.name) || norm(c.product.name) === norm(item.name));
+        for (const h of hits) if (!picked.some((p) => p.product.id === h.product.id)) picked.push(h);
+      }
+      if (picked.length === 1) {
+        const only = picked[0];
+        return { kind: "product" as const, label: only.displayName, href: productHref(only.product), note: undefined, synced: true };
+      }
+      if (picked.length > 1) {
+        const sub = picked[0].subgroup;
+        const sec = picked[0].section;
+        const label =
+          sub && picked.every((c) => c.subgroup === sub)
+            ? sub
+            : picked.length === 2
+            ? `${picked[0].displayName} & ${picked[1].displayName}`
+            : picked.every((c) => c.section === sec)
+            ? sec
+            : `${picked.length} solutions`;
+        return { kind: "family" as const, label, cards: picked, note: undefined, synced: true };
+      }
+      // Nothing the library can show: fall back to the app's own setting.
+    }
     if (potm?.kind === "group") {
       // A family (Wall & Box Frames, …) — also what an older saved name such as
       // "Electrical Box Frames" now means. Its tackle boxes open under the pill,
@@ -789,7 +848,8 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
       }
     }
     return { kind: "product" as const, label, href: productHref(potmProduct), note: potm?.note };
-  }, [potm, potmProduct, solutionSections]);
+  }, [potm, potmProduct, solutionSections, siteFeatured]);
+  const potmSynced = Boolean(potmView && "synced" in potmView && potmView.synced);
 
   function focusSolutionGroup(sectionKey: string) {
     setCollapsed((prev) => ({ ...prev, [sectionKey]: false }));
@@ -1038,7 +1098,18 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
               </button>
             ))}
 
-          {isAdmin && (
+          {isAdmin && potmSynced && (
+            <a
+              href={`${WEBSITE_URL}/portal/marketing/catalog`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="The library follows anchorp.com's Solution of the Month. Schedule it there."
+              className="rounded-full border border-black/10 bg-white px-3 py-1.5 text-[12px] font-semibold text-black/60 transition hover:bg-[var(--surface-soft)]"
+            >
+              Synced with anchorp.com · Schedule ↗
+            </a>
+          )}
+          {isAdmin && !potmSynced && (
             <button
               type="button"
               onClick={() => (potmOpen ? setPotmOpen(false) : openPotmEditor())}
@@ -1065,11 +1136,12 @@ export default function AssetsBrowser({ solutionsOnly = false }: AssetsBrowserPr
         </div>
       )}
 
-      {isAdmin && potmOpen && (
+      {isAdmin && potmOpen && !potmSynced && (
         <div className="mt-3 rounded-[14px] border border-black/10 bg-[var(--surface-soft)] p-4">
           <div className="text-sm font-semibold text-black">Product of the Month</div>
           <div className="mt-1 text-[12px] text-[var(--anchor-gray)]">
-            Highlights one tackle box, or a whole group, at the top of the library for everyone.
+            Highlights one tackle box, or a whole group, at the top of the library for everyone. Used only while
+            anchorp.com has no Solution of the Month; once it does, the library follows the website&apos;s schedule.
           </div>
           <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
             <select
