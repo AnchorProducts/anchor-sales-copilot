@@ -59,6 +59,9 @@ function shouldDownload(asset: AssetRow) {
   return isDocxPath(asset.path);
 }
 
+const ghostBtn =
+  "rounded-full px-3 py-1.5 text-[13px] font-semibold text-black/70 hover:bg-black/5 disabled:opacity-50";
+
 export default function InternalDocsList({ productId }: { productId: string }) {
   const supabase = useMemo(() => supabaseBrowser(), []);
 
@@ -71,6 +74,14 @@ export default function InternalDocsList({ productId }: { productId: string }) {
   // Session token for mobile/new-tab doc opens — a new tab can't send the auth
   // cookie/header, so /api/doc-open accepts it as a ?token= query param.
   const [accessToken, setAccessToken] = useState("");
+
+  // Admins manage the Accessories sheets right here: upload, replace, rename,
+  // delete. See /api/admin/accessories.
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null); // a path, or "upload"
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ path: string; value: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
 
 
@@ -92,6 +103,9 @@ export default function InternalDocsList({ productId }: { productId: string }) {
         setLoading(false);
         return;
       }
+
+      const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+      setIsAdmin(String((me as { role?: string } | null)?.role || "") === "admin");
 
       // Capture the access token so mobile/new-tab doc links can authenticate.
       const { data: sessionData } = await supabase.auth.getSession();
@@ -155,6 +169,104 @@ export default function InternalDocsList({ productId }: { productId: string }) {
   }, [productId]);
 
   const isAccessories = (product?.name || "").trim().toLowerCase() === "accessories";
+  const canManage = isAccessories && isAdmin;
+
+  async function accessories(body: Record<string, unknown>) {
+    const res = await fetch("/api/admin/accessories", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+    return json as { path?: string; token?: string };
+  }
+
+  /** Bytes go straight to Storage on a signed URL; the folder's trigger lists them. */
+  async function pushFile(path: string, token: string, file: File, upsert: boolean) {
+    const { error: upErr } = await supabase.storage
+      .from("knowledge")
+      .uploadToSignedUrl(path, token, file, { contentType: file.type || "application/octet-stream", upsert });
+    if (upErr) throw new Error(upErr.message);
+    await accessories({ action: "done", path });
+  }
+
+  function flash(ok: boolean, text: string) {
+    setMsg({ ok, text });
+    setTimeout(() => setMsg(null), ok ? 2500 : 6000);
+  }
+
+  async function uploadSheets(files: FileList | null) {
+    if (!files?.length) return;
+    setBusy("upload");
+    const failed: string[] = [];
+    let done = 0;
+    for (const file of Array.from(files)) {
+      try {
+        const sign = await accessories({ action: "sign", name: file.name });
+        await pushFile(String(sign.path), String(sign.token), file, false);
+        done++;
+      } catch (e) {
+        failed.push(`${file.name}: ${e instanceof Error ? e.message : "failed"}`);
+      }
+    }
+    setBusy(null);
+    await load();
+    if (failed.length) flash(false, `${done ? `Added ${done}. ` : ""}${failed.join(" · ")}`);
+    else flash(true, done === 1 ? "Sheet added." : `${done} sheets added.`);
+  }
+
+  async function replaceSheet(a: AssetRow, file: File | undefined) {
+    if (!file) return;
+    const want = (a.path.match(/\.([A-Za-z0-9]+)$/)?.[1] || "").toLowerCase();
+    const got = (file.name.match(/\.([A-Za-z0-9]+)$/)?.[1] || "").toLowerCase();
+    if (want && got !== want) {
+      flash(false, `Replace with a .${want} file. For a different kind of file, upload it and delete this one.`);
+      return;
+    }
+    setBusy(a.path);
+    try {
+      const sign = await accessories({ action: "replace", path: a.path });
+      await pushFile(String(sign.path), String(sign.token), file, true);
+      await load();
+      flash(true, "Replaced. Same sheet, new file.");
+    } catch (e) {
+      flash(false, e instanceof Error ? e.message : "Replace failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function renameSheet() {
+    if (!renaming) return;
+    const { path, value } = renaming;
+    setBusy(path);
+    try {
+      await accessories({ action: "rename", path, title: value });
+      setRenaming(null);
+      await load();
+      flash(true, "Renamed.");
+    } catch (e) {
+      flash(false, e instanceof Error ? e.message : "Rename failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function deleteSheet(path: string) {
+    setBusy(path);
+    try {
+      await accessories({ action: "delete", path });
+      setConfirmDelete(null);
+      setAssets((prev) => prev.filter((x) => x.path !== path));
+      flash(true, "Deleted.");
+    } catch (e) {
+      flash(false, e instanceof Error ? e.message : "Delete failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     // ds-page: clears the desktop sidebar and, on phones, the status bar and the
@@ -176,12 +288,38 @@ export default function InternalDocsList({ productId }: { productId: string }) {
         </header>
 
         <section className="rounded-[20px] border border-black/[0.07] bg-white p-4 shadow-sm sm:p-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[17px] font-semibold text-black">Documents</h2>
-            <div className="shrink-0 text-[12px] text-black/50">
-              {!loading && !error ? `${assets.length} item${assets.length === 1 ? "" : "s"}` : ""}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-3">
+              <h2 className="text-[17px] font-semibold text-black">Documents</h2>
+              <span className="text-[12px] text-black/50">
+                {!loading && !error ? `${assets.length} item${assets.length === 1 ? "" : "s"}` : ""}
+              </span>
             </div>
+            {canManage && (
+              <label
+                className={`inline-flex cursor-pointer items-center rounded-full bg-[#047835] px-4 py-2 text-[13px] font-semibold text-white hover:brightness-110 ${
+                  busy ? "pointer-events-none opacity-50" : ""
+                }`}
+              >
+                {busy === "upload" ? "Uploading…" : "+ Upload sheets"}
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    uploadSheets(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
           </div>
+          {msg && (
+            <p role="status" className={`mt-3 text-[13px] font-medium ${msg.ok ? "text-[#047835]" : "text-red-700"}`}>
+              {msg.text}
+            </p>
+          )}
 
           <div className="mt-4">
             {error ? (
@@ -242,6 +380,91 @@ export default function InternalDocsList({ productId }: { productId: string }) {
         </div>
       </a>
 
+      {canManage && (
+        <div className="border-t border-black/5 px-4 py-2.5">
+          {renaming?.path === a.path ? (
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                renameSheet();
+              }}
+            >
+              <label className="sr-only" htmlFor={`rename-${a.id}`}>
+                New name
+              </label>
+              <input
+                id={`rename-${a.id}`}
+                autoFocus
+                value={renaming.value}
+                onChange={(e) => setRenaming({ path: a.path, value: e.target.value })}
+                className="h-9 min-w-[200px] flex-1 rounded-[10px] border border-black/10 bg-white px-3 text-[14px] outline-none focus:border-[#047835]"
+              />
+              <button type="button" onClick={() => setRenaming(null)} className={ghostBtn}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy === a.path || !renaming.value.trim()}
+                className="rounded-full bg-[#047835] px-3.5 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50"
+              >
+                {busy === a.path ? "Saving…" : "Save name"}
+              </button>
+            </form>
+          ) : confirmDelete === a.path ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-auto text-[13px] text-red-700">Delete this sheet for everyone? It can&apos;t be undone.</span>
+              <button type="button" onClick={() => setConfirmDelete(null)} className={ghostBtn}>
+                Keep
+              </button>
+              <button
+                type="button"
+                disabled={busy === a.path}
+                onClick={() => deleteSheet(a.path)}
+                className="rounded-full bg-red-600 px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {busy === a.path ? "Deleting…" : "Yes, delete"}
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1">
+              <label className={`${ghostBtn} cursor-pointer ${busy ? "pointer-events-none opacity-50" : ""}`}>
+                {busy === a.path ? "Replacing…" : "Replace"}
+                <input
+                  type="file"
+                  className="sr-only"
+                  onChange={(e) => {
+                    replaceSheet(a, e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  setConfirmDelete(null);
+                  setRenaming({ path: a.path, value: a.title || "" });
+                }}
+                className={ghostBtn}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  setRenaming(null);
+                  setConfirmDelete(a.path);
+                }}
+                className={`${ghostBtn} text-red-700 hover:bg-red-50`}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 })}
@@ -251,12 +474,13 @@ export default function InternalDocsList({ productId }: { productId: string }) {
           </div>
         </section>
 
-        {/* Accessories fills itself from its storage folder, so it gets a note
-            instead of the rep-agreement upload form. */}
+        {/* Accessories lists whatever is in its storage folder; admins manage
+            the files with the buttons above. */}
         {isAccessories && (
           <section className="rounded-[20px] border border-black/[0.07] bg-white p-4 text-sm text-[#76777B] shadow-sm sm:p-5">
-            Every accessory data sheet, internal only. New sheets show up here as soon as they&apos;re added to the{" "}
-            <span className="font-semibold text-black">accessories-fastners</span> folder in storage.
+            Every accessory data sheet, internal only. {canManage
+              ? "A sheet's file name is the title reps see, so name it the way it should read. Replace keeps the same sheet and swaps in the new file."
+              : "Ask an admin to add or update a sheet."}
           </section>
         )}
 
