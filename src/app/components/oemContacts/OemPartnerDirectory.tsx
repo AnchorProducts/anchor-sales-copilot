@@ -1,30 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Segmented, Surface } from "@/app/components/ui/kit";
-import {
-  REGION_NAMES,
-  salesRegionsFor,
-  telHref,
-  territoryHaystack,
-  type OemDirectory,
-  type OemTeamMember,
-  type OemTerritory,
-  type SalesRegion,
-} from "@/lib/oemContacts/shared";
+import { REGION_NAMES, telHref, type OemDirectory, type SalesRegion } from "@/lib/oemContacts/shared";
+import { buildPeople, type OemPerson } from "@/lib/oemContacts/people";
 import { citiesFor } from "@/lib/oemContacts/cities";
 
-// The OEM partner directory for one company: for each territory, the OEM's rep
-// firm and its people, the approved distributors, and the OEM team member who
-// covers it (Carlisle: the pricing analyst). Opens on the states the rep covers
-// (Admin → Sales Reps) when they have any, and can be narrowed to one of
-// Anchor's live sales regions (the sales map on anchorp.com) or one state. The
-// website's OemContacts.tsx is the same screen — keep them in step.
+// Every OEM partner contact in one list: the independent rep firms' reps, the
+// partners' own staff, and whoever covers a territory with no rep firm. Tags
+// say who someone works for (blue: the partner; black: an independent rep
+// firm) and every state they cover. The filters do the finding. The website's
+// OemContacts.tsx is the same screen — keep them in step.
 
 type Scope = "mine" | "all";
+type Kind = "" | "rep" | "staff";
+type Sort = "name" | "state" | "firm";
 
-// One territory card, with the company it belongs to.
-type Row = { t: OemTerritory; oem: OemDirectory };
+const select = "h-9 max-w-full rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black";
 
 export default function OemPartnerDirectory({
   oems,
@@ -35,143 +27,93 @@ export default function OemPartnerDirectory({
   myStates: string[];
   salesRegions: SalesRegion[];
 }) {
+  const { people, distributors } = useMemo(() => buildPeople(oems), [oems]);
   const mine = useMemo(() => new Set(myStates.map((s) => s.toUpperCase())), [myStates]);
-  // "" = every company. As partners are added, each one can be looked at alone.
-  const [company, setCompany] = useState("");
-  const inView = useMemo(() => (company ? oems.filter((o) => o.id === company) : oems), [oems, company]);
-  const rows = useMemo<Row[]>(() => {
-    const all = inView.flatMap((oem) => oem.territories.map((t) => ({ t, oem })));
-    // One company keeps its own order; several interleave by state.
-    return inView.length > 1
-      ? all.sort((a, b) => a.t.label.localeCompare(b.t.label) || a.oem.name.localeCompare(b.oem.name))
-      : all;
-  }, [inView]);
+  const hasMine = useMemo(() => people.some((p) => p.states.some((s) => mine.has(s))), [people, mine]);
 
-  const hasMine = useMemo(() => rows.some(({ t }) => t.states.some((s) => mine.has(s))), [rows, mine]);
   const [scope, setScope] = useState<Scope>(hasMine ? "mine" : "all");
-  // At most one of these is set; each clears the other.
+  const [company, setCompany] = useState("");
+  const [kind, setKind] = useState<Kind>("");
+  // State and Anchor sales region narrow the same thing; each clears the other.
+  const [state, setState] = useState("");
   const [salesRegion, setSalesRegion] = useState("");
-  const [region, setRegion] = useState("");
+  const [firm, setFirm] = useState("");
+  const [distributor, setDistributor] = useState("");
   const [q, setQ] = useState("");
-
-  const regionOptions = useMemo(() => {
-    const codes = Array.from(new Set(rows.flatMap(({ t }) => t.states)));
-    return codes
-      .map((c) => ({ code: c, name: REGION_NAMES[c] || c }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [rows]);
-
-  const teams = useMemo(
-    () => new Map(oems.map((o) => [o.id, new Map(o.team.map((p) => [p.id, p]))])),
-    [oems]
-  );
+  const [sort, setSort] = useState<Sort>("name");
 
   const picked = salesRegions.find((r) => r.id === salesRegion) ?? null;
-
-  // The lists hold no cities, so a city searched for stands for its state.
   const cities = useMemo(() => citiesFor(q), [q]);
+  const staffWord = oems.length === 1 ? `${oems[0].name} staff` : "Partner staff";
+
+  // Choices offered by each picker come from the people actually on file.
+  const stateOptions = useMemo(
+    () =>
+      Array.from(new Set(people.flatMap((p) => p.states)))
+        .map((c) => ({ code: c, name: REGION_NAMES[c] || c }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [people]
+  );
+  const firmOptions = useMemo(
+    () =>
+      Array.from(new Set(people.filter((p) => !company || p.companyId === company).flatMap((p) => p.firms))).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [people, company]
+  );
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const cityStates = new Set(cities.map((c) => c.state));
-    return rows.filter(({ t, oem }) => {
-      if (region) {
-        if (!t.states.includes(region)) return false;
+    const covers = (p: OemPerson, codes: (s: string) => boolean) => p.allStates || p.states.some(codes);
+    const list = people.filter((p) => {
+      if (company && p.companyId !== company) return false;
+      if (kind === "rep" && p.kind !== "rep") return false;
+      if (kind === "staff" && p.kind === "rep") return false;
+      if (state) {
+        if (!covers(p, (s) => s === state)) return false;
       } else if (picked) {
-        if (!t.states.some((s) => picked.states.includes(s))) return false;
-      } else if (scope === "mine" && !needle && !t.states.some((s) => mine.has(s))) {
+        if (!covers(p, (s) => picked.states.includes(s))) return false;
+      } else if (scope === "mine" && !needle && !covers(p, (s) => mine.has(s))) {
         // A search looks past "My states": a city or a firm elsewhere still turns up.
         return false;
       }
-      return (
-        !needle ||
-        territoryHaystack(t).includes(needle) ||
-        oem.name.toLowerCase().includes(needle) ||
-        t.states.some((s) => cityStates.has(s))
-      );
+      if (firm && !p.firms.includes(firm)) return false;
+      if (distributor && !p.distributors.some((d) => d.key === distributor)) return false;
+      if (!needle) return true;
+      return p.haystack.includes(needle) || (!p.allStates && p.states.some((s) => cityStates.has(s)));
     });
-  }, [rows, q, cities, region, picked, scope, mine]);
+    const stateName = (p: OemPerson) => (p.allStates ? "~" : REGION_NAMES[p.states[0]] || p.states[0] || "~");
+    return list.sort((a, b) =>
+      sort === "state"
+        ? stateName(a).localeCompare(stateName(b)) || a.name.localeCompare(b.name)
+        : sort === "firm"
+        ? (a.firms[0] || "~").localeCompare(b.firms[0] || "~") || a.name.localeCompare(b.name)
+        : a.name.localeCompare(b.name)
+    );
+  }, [people, q, cities, company, kind, state, picked, scope, mine, firm, distributor, sort]);
 
-  const people = shown.reduce((n, { t }) => n + t.contacts.length, 0);
+  const filtered = Boolean(q || company || kind || state || salesRegion || firm || distributor);
+  const clear = () => {
+    setQ("");
+    setCompany("");
+    setKind("");
+    setState("");
+    setSalesRegion("");
+    setFirm("");
+    setDistributor("");
+  };
+
+  const firmsShown = new Set(shown.flatMap((p) => p.firms)).size;
+  // Territories with no partner staff of their own (Carlisle's Canadian ones)
+  // go through the team inbox.
+  const inboxes = oems.filter((o) => o.teamInbox && (!company || o.id === company));
 
   return (
     <div className="space-y-5">
       <Surface className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-3">
-          {hasMine && (
-            <Segmented
-              ariaLabel="Which territories"
-              value={region || picked ? null : scope}
-              onChange={(v) => {
-                setScope(v);
-                setRegion("");
-                setSalesRegion("");
-              }}
-              options={[
-                { value: "mine", label: `My states (${myStates.join(", ")})` },
-                { value: "all", label: "All states" },
-              ]}
-            />
-          )}
-          <label className="sr-only" htmlFor="oem-company">
-            Company
-          </label>
-          <select
-            id="oem-company"
-            value={company}
-            onChange={(e) => setCompany(e.target.value)}
-            className="h-9 max-w-full rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black"
-          >
-            <option value="">All companies</option>
-            {oems.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-          {salesRegions.length > 0 && (
-            <>
-              <label className="sr-only" htmlFor="oem-sales-region">
-                Anchor sales region
-              </label>
-              <select
-                id="oem-sales-region"
-                value={picked ? salesRegion : ""}
-                onChange={(e) => {
-                  setSalesRegion(e.target.value);
-                  setRegion("");
-                }}
-                className="h-9 max-w-full rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black"
-              >
-                <option value="">Any Anchor sales region</option>
-                {salesRegions.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name ? `${r.region} — ${r.name}` : r.region}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-          <label className="sr-only" htmlFor="oem-region">
-            State or province
-          </label>
-          <select
-            id="oem-region"
-            value={region}
-            onChange={(e) => {
-              setRegion(e.target.value);
-              setSalesRegion("");
-            }}
-            className="h-9 rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black"
-          >
-            <option value="">{hasMine && scope === "mine" && !picked ? "Pick a state…" : "Every state & province"}</option>
-            {regionOptions.map((r) => (
-              <option key={r.code} value={r.code}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          <div className="min-w-[220px] flex-1">
+          <div className="min-w-[240px] flex-1">
             <label className="sr-only" htmlFor="oem-search">
               Search
             </label>
@@ -180,13 +122,118 @@ export default function OemPartnerDirectory({
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search a name, firm, distributor or city…"
-              className="h-9 w-full rounded-[10px] border border-black/10 bg-white px-3 text-[14px] text-black outline-none focus:border-[var(--anchor-green)]"
+              placeholder="Search a name, firm, distributor, state or city…"
+              className="h-10 w-full rounded-[10px] border border-black/10 bg-white px-3 text-[14px] text-black outline-none focus:border-[var(--anchor-green)]"
             />
           </div>
+          {hasMine && (
+            <Segmented
+              ariaLabel="Which states"
+              value={state || picked ? null : scope}
+              onChange={(v) => {
+                setScope(v);
+                setState("");
+                setSalesRegion("");
+              }}
+              options={[
+                { value: "mine", label: `My states (${myStates.join(", ")})` },
+                { value: "all", label: "All states" },
+              ]}
+            />
+          )}
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Picker
+            id="oem-company"
+            label="Company"
+            value={company}
+            onChange={(v) => {
+              setCompany(v);
+              setFirm("");
+            }}
+          >
+            <option value="">All companies</option>
+            {oems.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </Picker>
+          <Picker id="oem-kind" label="Type" value={kind} onChange={(v) => setKind(v as Kind)}>
+            <option value="">Reps &amp; staff</option>
+            <option value="rep">Independent reps</option>
+            <option value="staff">{staffWord}</option>
+          </Picker>
+          <Picker
+            id="oem-state"
+            label="State or province"
+            value={state}
+            onChange={(v) => {
+              setState(v);
+              setSalesRegion("");
+            }}
+          >
+            <option value="">{hasMine && scope === "mine" && !picked ? "Pick a state…" : "Every state & province"}</option>
+            {stateOptions.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.name}
+              </option>
+            ))}
+          </Picker>
+          {salesRegions.length > 0 && (
+            <Picker
+              id="oem-sales-region"
+              label="Anchor sales region"
+              value={picked ? salesRegion : ""}
+              onChange={(v) => {
+                setSalesRegion(v);
+                setState("");
+              }}
+            >
+              <option value="">Any Anchor sales region</option>
+              {salesRegions.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name ? `${r.region} — ${r.name}` : r.region}
+                </option>
+              ))}
+            </Picker>
+          )}
+          <Picker id="oem-firm" label="Rep firm" value={firm} onChange={setFirm}>
+            <option value="">Any rep firm</option>
+            {firmOptions.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </Picker>
+          <Picker id="oem-distributor" label="Approved distributor" value={distributor} onChange={setDistributor}>
+            <option value="">Any distributor</option>
+            {distributors.map((d) => (
+              <option key={d.key} value={d.key}>
+                {d.label}
+              </option>
+            ))}
+          </Picker>
+          <Picker id="oem-sort" label="Sort" value={sort} onChange={(v) => setSort(v as Sort)}>
+            <option value="name">Sort: Name</option>
+            <option value="state">Sort: State</option>
+            <option value="firm">Sort: Rep firm</option>
+          </Picker>
+          {filtered && (
+            <button
+              type="button"
+              onClick={clear}
+              className="h-9 rounded-full px-3 text-[13px] font-semibold text-[var(--anchor-green)] hover:bg-black/5"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+
         <p className="text-[12px] text-[var(--anchor-gray)]">
-          {shown.length} {shown.length === 1 ? "territory" : "territories"} · {people} {people === 1 ? "person" : "people"}
+          {shown.length} {shown.length === 1 ? "contact" : "contacts"}
+          {firmsShown > 0 && ` · ${firmsShown} rep ${firmsShown === 1 ? "firm" : "firms"}`}
           {picked && ` · Anchor ${picked.region}: ${picked.states.join(", ")}`}
           {cities.length > 0 &&
             ` · ${cities
@@ -198,39 +245,30 @@ export default function OemPartnerDirectory({
 
       {shown.length === 0 ? (
         <Surface className="px-6 py-12 text-center text-[14px] text-[var(--anchor-gray)]">
-          Nothing matches. Try another state or clear the search.
+          Nobody matches. Loosen a filter or clear the search.
         </Surface>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {shown.map(({ t, oem }) => (
-            <TerritoryCard
-              key={t.id}
-              t={t}
-              partner={oem.name}
-              assigned={t.teamContactId ? teams.get(oem.id)?.get(t.teamContactId) ?? null : null}
-              assignedLabel={oem.territoryContactLabel}
-              inbox={oem.teamInbox}
-              anchorRegions={salesRegionsFor(t, salesRegions)}
-            />
-          ))}
-        </div>
+        <Surface className="overflow-hidden">
+          <ul className="divide-y divide-black/5">
+            {shown.map((p) => (
+              <PersonRow key={p.key} p={p} salesRegions={salesRegions} />
+            ))}
+          </ul>
+        </Surface>
       )}
 
-      {inView
-        .filter((o) => o.team.length > 0 || o.teamInbox)
-        .map((o) => (
-          <TeamCard
-            key={o.id}
-            team={o.team}
-            inbox={o.teamInbox}
-            title={`${o.name} ${o.teamLabel.toLowerCase()}`}
-            partner={o.name}
-          />
-        ))}
-
       <p className="text-[12px] text-[var(--anchor-gray)]">
-        {inView
-          .filter((o) => o.notes)
+        {inboxes.map((o) => (
+          <span key={o.id}>
+            {o.name} {o.teamLabel.toLowerCase()} inbox, for anywhere without an assigned contact:{" "}
+            <a href={`mailto:${o.teamInbox}`} className="font-medium text-[var(--anchor-green)] hover:underline">
+              {o.teamInbox}
+            </a>
+            .{" "}
+          </span>
+        ))}
+        {oems
+          .filter((o) => o.notes && (!company || o.id === company))
           .map((o) => `${o.notes}. `)
           .join("")}
         Something out of date? Tell an admin; they can fix it in Admin → OEM Partner Contacts.
@@ -239,175 +277,110 @@ export default function OemPartnerDirectory({
   );
 }
 
-/** Blue: the partner's own staff. Black: an independent rep firm's people. */
-function Tag({ kind, children }: { kind: "partner" | "independent"; children: React.ReactNode }) {
+function Picker({
+  id,
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  children: ReactNode;
+}) {
   return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2 py-[2px] text-[10.5px] font-semibold leading-tight text-white ${
-        kind === "partner" ? "bg-[#1D4ED8]" : "bg-black"
-      }`}
-    >
+    <>
+      <label className="sr-only" htmlFor={id}>
+        {label}
+      </label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={select}>
+        {children}
+      </select>
+    </>
+  );
+}
+
+/** Blue: works for the partner. Black: an independent rep firm. Gray: a state. */
+function Tag({ tone, children }: { tone: "partner" | "independent" | "state"; children: ReactNode }) {
+  const cls =
+    tone === "partner"
+      ? "bg-[#1D4ED8] text-white"
+      : tone === "independent"
+      ? "bg-black text-white"
+      : "bg-[var(--mo-fill)] text-[var(--anchor-gray)]";
+  return (
+    <span className={`inline-flex shrink-0 items-center rounded-full px-2 py-[2px] text-[10.5px] font-semibold leading-tight ${cls}`}>
       {children}
     </span>
   );
 }
 
-function TerritoryCard({
-  t,
-  partner,
-  assigned,
-  assignedLabel,
-  inbox,
-  anchorRegions,
-}: {
-  t: OemTerritory;
-  partner: string;
-  assigned: OemTeamMember | null;
-  assignedLabel: string;
-  inbox: string | null;
-  anchorRegions: SalesRegion[];
-}) {
+function PersonRow({ p, salesRegions }: { p: OemPerson; salesRegions: SalesRegion[] }) {
+  const anchor = p.allStates ? [] : salesRegions.filter((r) => r.states.some((s) => p.states.includes(s)));
   return (
-    <Surface className="flex flex-col overflow-hidden">
-      <div className="border-b border-black/5 px-4 py-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-[17px] font-semibold leading-tight tracking-[-0.01em] text-black">{t.label}</h2>
-            <div className="mt-0.5 text-[12px] font-medium text-[var(--anchor-gray)]">{partner}</div>
+    <li className="px-4 py-3.5 sm:px-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[15px] font-semibold text-black">{p.name}</span>
+            {p.title && <span className="text-[12.5px] text-[var(--anchor-gray)]">{p.title}</span>}
+            {p.areas.length > 0 && (
+              <span className="text-[12.5px] font-medium text-[var(--anchor-green)]">{p.areas.join(" · ")}</span>
+            )}
           </div>
-          <div className="flex shrink-0 flex-wrap justify-end gap-1">
-            {t.states.map((s) => (
-              <span key={s} className="rounded-full bg-[var(--mo-fill)] px-2 py-[2px] text-[11px] font-semibold text-[var(--anchor-gray)]">
-                {s}
-              </span>
-            ))}
+          {p.firms.length > 0 && (
+            <div className="mt-0.5 text-[13.5px] font-medium text-[var(--anchor-green)]">{p.firms.join(" · ")}</div>
+          )}
+
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            <Tag tone="partner">{p.company}</Tag>
+            {p.kind === "rep" && <Tag tone="independent">Independent rep</Tag>}
+            {p.allStates ? (
+              <Tag tone="state">All territories</Tag>
+            ) : (
+              p.states.map((s) => (
+                <Tag key={s} tone="state">
+                  <span title={REGION_NAMES[s] || s}>{s}</span>
+                </Tag>
+              ))
+            )}
           </div>
-        </div>
-      </div>
 
-      {/* 1 · The independent firm that represents the partner here, and its reps. */}
-      <div className="px-4 pt-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[14px] font-semibold text-[var(--anchor-green)]">
-            {t.repFirm ?? (t.vacant ? `Rep firm vacant — ${t.vacant} covering` : "No rep firm listed")}
-          </span>
-          {t.repFirm && <Tag kind="independent">Independent rep</Tag>}
-        </div>
-      </div>
-
-      <ul className="flex-1 divide-y divide-black/5" aria-label={t.repFirm ? `${t.repFirm} reps` : "Reps"}>
-        {t.contacts.length === 0 && (
-          <li className="px-4 py-3 text-[13px] text-[var(--anchor-gray)]">
-            No rep listed. Go through the {assignedLabel.toLowerCase()} below.
-          </li>
-        )}
-        {t.contacts.map((c, i) => (
-          <li key={`${c.name}-${i}`} className="px-4 py-2.5">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-[14px] font-semibold text-black">{c.name}</span>
-              {c.note && <span className="text-[12px] font-medium text-[var(--anchor-green)]">{c.note}</span>}
-              {c.title && <span className="text-[12px] text-[var(--anchor-gray)]">{c.title}</span>}
+          {(p.distributors.length > 0 || anchor.length > 0) && (
+            <div className="mt-2 space-y-0.5 text-[12.5px] leading-snug">
+              {p.distributors.length > 0 && (
+                <div>
+                  <span className="font-semibold text-black">Approved distributors: </span>
+                  <span className="text-[var(--anchor-gray)]">{p.distributors.map((d) => d.label).join(", ")}</span>
+                </div>
+              )}
+              {anchor.length > 0 && (
+                <div>
+                  <span className="font-semibold text-black">Anchor {anchor.length === 1 ? "team" : "teams"}: </span>
+                  <span className="text-[var(--anchor-gray)]">
+                    {anchor.map((r) => (r.name ? `${r.name} (${r.region})` : r.region)).join(" · ")}
+                  </span>
+                </div>
+              )}
             </div>
-            <ContactLinks email={c.email} phone={c.phone} />
-          </li>
-        ))}
-      </ul>
-
-      {/* 2 · The partner's own employee for this territory. */}
-      {(assigned || inbox) && (
-        <div className="border-t border-black/5 px-4 py-3 text-[13px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[12px] font-medium text-[var(--anchor-gray)]">{assignedLabel}</span>
-            <Tag kind="partner">{partner}</Tag>
-          </div>
-          {assigned ? (
-            <>
-              <div className="mt-1 text-[14px] font-semibold text-black">{assigned.name}</div>
-              <ContactLinks email={assigned.email} phone={assigned.phone} />
-            </>
-          ) : (
-            <>
-              <div className="mt-1 text-[14px] font-semibold text-black">Team inbox</div>
-              <ContactLinks email={inbox} />
-            </>
           )}
         </div>
-      )}
 
-      {/* 3 · Where to buy it, and who at Anchor covers the area. */}
-      <div className="space-y-2 bg-[var(--mo-fill)]/50 px-4 py-3 text-[13px]">
-        {anchorRegions.length > 0 && (
-          <div>
-            <span className="font-semibold text-black">Anchor {anchorRegions.length === 1 ? "team" : "teams"}: </span>
-            <span className="text-[var(--anchor-gray)]">
-              {anchorRegions.map((r) => (r.name ? `${r.name} (${r.region})` : r.region)).join(" · ")}
-            </span>
-          </div>
-        )}
-        {t.distributors && (
-          <div>
-            <span className="font-semibold text-black">Approved distributors: </span>
-            <span className="text-[var(--anchor-gray)]">{t.distributors}</span>
-          </div>
-        )}
+        <div className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 text-[13.5px] sm:flex-col sm:items-end sm:text-right">
+          {p.phone && (
+            <a href={telHref(p.phone)} className="font-medium text-[var(--anchor-green)] hover:underline">
+              {p.phone}
+            </a>
+          )}
+          {p.email && (
+            <a href={`mailto:${p.email}`} className="break-all font-medium text-[var(--anchor-green)] hover:underline">
+              {p.email}
+            </a>
+          )}
+        </div>
       </div>
-    </Surface>
-  );
-}
-
-function ContactLinks({ email, phone }: { email?: string | null; phone?: string | null }) {
-  if (!email && !phone) return null;
-  return (
-    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-      {phone && (
-        <a href={telHref(phone)} className="font-medium text-[var(--anchor-green)] hover:underline">
-          {phone}
-        </a>
-      )}
-      {email && (
-        <a href={`mailto:${email}`} className="break-all font-medium text-[var(--anchor-green)] hover:underline">
-          {email}
-        </a>
-      )}
-    </div>
-  );
-}
-
-function TeamCard({
-  team,
-  inbox,
-  title,
-  partner,
-}: {
-  team: OemTeamMember[];
-  inbox: string | null;
-  title: string;
-  partner: string;
-}) {
-  return (
-    <Surface className="p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-black">{title}</h2>
-        <Tag kind="partner">{partner}</Tag>
-      </div>
-      {inbox && (
-        <p className="mt-0.5 text-[13px] text-[var(--anchor-gray)]">
-          Anyone on the team can help, or email the shared inbox:{" "}
-          <a href={`mailto:${inbox}`} className="font-medium text-[var(--anchor-green)] hover:underline">
-            {inbox}
-          </a>
-        </p>
-      )}
-      <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-        {team.map((p) => (
-          <li key={p.id}>
-            <div className="text-[14px] font-semibold text-black">
-              {p.name} {p.role && <span className="text-[12px] font-normal text-[var(--anchor-gray)]">{p.role}</span>}
-            </div>
-            <ContactLinks email={p.email} phone={p.phone} />
-          </li>
-        ))}
-      </ul>
-    </Surface>
+    </li>
   );
 }
