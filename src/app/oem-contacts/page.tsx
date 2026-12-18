@@ -68,7 +68,7 @@ export default function OemContactsPage() {
           <div>
             <h1 className="text-[34px] font-bold leading-tight tracking-[-0.035em] text-black">OEM Partner Contacts</h1>
             <p className="mt-1 max-w-[680px] text-[15px] leading-snug text-[var(--anchor-gray)]">
-              Each partner&rsquo;s rep firm, approved distributors and team contact for every territory.
+              The independent rep firm that represents each partner in every state, its approved distributors, and the partner&rsquo;s own contact.
             </p>
           </div>
           {canEdit && (

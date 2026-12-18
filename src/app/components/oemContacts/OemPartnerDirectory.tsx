@@ -74,6 +74,20 @@ export default function OemPartnerDirectory({
 
   return (
     <div className="space-y-5">
+      {/* Who's who. The people on each card work for an independent firm that
+          represents the partner, not for the partner itself. */}
+      <div className="rounded-[16px] border border-[var(--anchor-green)]/20 bg-[var(--anchor-green)]/[0.05] px-4 py-3 text-[13.5px] leading-relaxed text-black/75">
+        <span className="font-semibold text-black">{oem.name} sells through independent rep firms.</span> Each state shows the
+        firm that represents {oem.name} there and that firm&rsquo;s reps &mdash; they work for the rep firm, not for {oem.name}.
+        {(oem.team.length > 0 || oem.teamInbox) && (
+          <>
+            {" "}
+            {oem.name}&rsquo;s own staff are the {oem.teamLabel.toLowerCase()}: the {oem.territoryContactLabel.toLowerCase()} on each
+            card, and the full team at the bottom.
+          </>
+        )}
+      </div>
+
       <Surface className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-3">
           {hasMine && (
@@ -168,6 +182,7 @@ export default function OemPartnerDirectory({
             <TerritoryCard
               key={t.id}
               t={t}
+              partner={oem.name}
               assigned={t.teamContactId ? team.get(t.teamContactId) ?? null : null}
               assignedLabel={oem.territoryContactLabel}
               inbox={oem.teamInbox}
@@ -178,7 +193,12 @@ export default function OemPartnerDirectory({
       )}
 
       {(oem.team.length > 0 || oem.teamInbox) && (
-        <TeamCard team={oem.team} inbox={oem.teamInbox} title={`${oem.name} ${oem.teamLabel.toLowerCase()}`} />
+        <TeamCard
+          team={oem.team}
+          inbox={oem.teamInbox}
+          title={`${oem.name} ${oem.teamLabel.toLowerCase()}`}
+          partner={oem.name}
+        />
       )}
 
       <p className="text-[12px] text-[var(--anchor-gray)]">
@@ -190,12 +210,14 @@ export default function OemPartnerDirectory({
 
 function TerritoryCard({
   t,
+  partner,
   assigned,
   assignedLabel,
   inbox,
   anchorRegions,
 }: {
   t: OemTerritory;
+  partner: string;
   assigned: OemTeamMember | null;
   assignedLabel: string;
   inbox: string | null;
@@ -214,12 +236,17 @@ function TerritoryCard({
             ))}
           </div>
         </div>
-        <div className="mt-1 text-[13px] font-medium text-[var(--anchor-green)]">
-          {t.repFirm ?? (t.vacant ? `Rep firm vacant — ${t.vacant} covering` : "No rep firm listed")}
+      </div>
+
+      {/* 1 · The independent firm that represents the partner here, and its reps. */}
+      <div className="px-4 pt-3">
+        <div className={eyebrow}>Independent rep firm</div>
+        <div className="mt-0.5 text-[14px] font-semibold text-[var(--anchor-green)]">
+          {t.repFirm ?? (t.vacant ? `Vacant — ${t.vacant} covering` : "None listed")}
         </div>
       </div>
 
-      <ul className="flex-1 divide-y divide-black/5">
+      <ul className="flex-1 divide-y divide-black/5" aria-label={t.repFirm ? `${t.repFirm} reps` : "Reps"}>
         {t.contacts.length === 0 && (
           <li className="px-4 py-3 text-[13px] text-[var(--anchor-gray)]">
             No rep listed. Go through the {assignedLabel.toLowerCase()} below.
@@ -237,6 +264,27 @@ function TerritoryCard({
         ))}
       </ul>
 
+      {/* 2 · The partner's own employee for this territory. */}
+      {(assigned || inbox) && (
+        <div className="border-t border-black/5 px-4 py-3 text-[13px]">
+          <div className={eyebrow}>
+            {partner} {assignedLabel.toLowerCase()} <span className="font-medium normal-case tracking-normal">· {partner} employee</span>
+          </div>
+          {assigned ? (
+            <>
+              <div className="mt-0.5 text-[14px] font-semibold text-black">{assigned.name}</div>
+              <ContactLinks email={assigned.email} phone={assigned.phone} />
+            </>
+          ) : (
+            <>
+              <div className="mt-0.5 text-[14px] font-semibold text-black">Team inbox</div>
+              <ContactLinks email={inbox} />
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 3 · Where to buy it, and who at Anchor covers the area. */}
       <div className="space-y-2 bg-[var(--mo-fill)]/50 px-4 py-3 text-[13px]">
         {anchorRegions.length > 0 && (
           <div>
@@ -252,26 +300,12 @@ function TerritoryCard({
             <span className="text-[var(--anchor-gray)]">{t.distributors}</span>
           </div>
         )}
-        {(assigned || inbox) && (
-          <div>
-            <span className="font-semibold text-black">{assignedLabel}: </span>
-            {assigned ? (
-              <>
-                <span className="text-[var(--anchor-gray)]">{assigned.name}</span>
-                <ContactLinks email={assigned.email} phone={assigned.phone} />
-              </>
-            ) : (
-              <>
-                <span className="text-[var(--anchor-gray)]">Team inbox</span>
-                <ContactLinks email={inbox} />
-              </>
-            )}
-          </div>
-        )}
       </div>
     </Surface>
   );
 }
+
+const eyebrow = "text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--anchor-gray)]";
 
 function ContactLinks({ email, phone }: { email?: string | null; phone?: string | null }) {
   if (!email && !phone) return null;
@@ -291,10 +325,21 @@ function ContactLinks({ email, phone }: { email?: string | null; phone?: string 
   );
 }
 
-function TeamCard({ team, inbox, title }: { team: OemTeamMember[]; inbox: string | null; title: string }) {
+function TeamCard({
+  team,
+  inbox,
+  title,
+  partner,
+}: {
+  team: OemTeamMember[];
+  inbox: string | null;
+  title: string;
+  partner: string;
+}) {
   return (
     <Surface className="p-4">
-      <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-black">{title}</h2>
+      <div className={eyebrow}>{partner} employees</div>
+      <h2 className="mt-0.5 text-[17px] font-semibold tracking-[-0.01em] text-black">{title}</h2>
       {inbox && (
         <p className="mt-0.5 text-[13px] text-[var(--anchor-gray)]">
           Anyone on the team can help, or email the shared inbox:{" "}

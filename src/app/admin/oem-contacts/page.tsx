@@ -83,7 +83,7 @@ function territoryFields(oem: OemDirectory): FieldDef[] {
         ...oem.team.map((m) => ({ value: m.id, label: m.role ? `${m.name} (${m.role})` : m.name })),
       ],
     },
-    { key: "repFirm", label: "Rep firm", placeholder: "CSL Materials" },
+    { key: "repFirm", label: "Independent rep firm", placeholder: "CSL Materials" },
     { key: "vacant", label: "If the rep firm is vacant: who is covering", placeholder: "Brandon Reynolds" },
     { key: "distributors", label: "Approved distributors", type: "textarea", wide: true },
   ];
