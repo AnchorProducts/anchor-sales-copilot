@@ -31,6 +31,8 @@ export type OemTerritory = {
   repFirm: string | null;
   /** Set when the rep firm is vacant: who is covering it. */
   vacant: string | null;
+  /** That person's email, when they're on Anchor's team in the App (profiles). */
+  vacantEmail: string | null;
   distributors: string | null;
   /** The team member assigned to it (Carlisle: the pricing analyst). */
   teamContactId: string | null;

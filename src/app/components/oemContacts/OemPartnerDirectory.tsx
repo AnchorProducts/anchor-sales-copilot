@@ -13,7 +13,7 @@ import { citiesFor } from "@/lib/oemContacts/cities";
 // OemContacts.tsx is the same screen — keep them in step.
 
 type Scope = "mine" | "all";
-type Kind = "" | "rep" | "staff";
+type Kind = "" | "rep" | "staff" | "anchor";
 type Sort = "name" | "state" | "firm";
 
 const select = "h-9 max-w-full rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black";
@@ -69,7 +69,8 @@ export default function OemPartnerDirectory({
     const list = people.filter((p) => {
       if (company && p.companyId !== company) return false;
       if (kind === "rep" && p.kind !== "rep") return false;
-      if (kind === "staff" && p.kind === "rep") return false;
+      if (kind === "staff" && p.kind !== "staff") return false;
+      if (kind === "anchor" && p.kind !== "covering") return false;
       if (state) {
         if (!covers(p, (s) => s === state)) return false;
       } else if (picked) {
@@ -164,6 +165,7 @@ export default function OemPartnerDirectory({
             <option value="">Reps &amp; staff</option>
             <option value="rep">Independent reps</option>
             <option value="staff">{staffWord}</option>
+            {people.some((p) => p.kind === "covering") && <option value="anchor">Anchor team covering</option>}
           </Picker>
           <Picker
             id="oem-state"
@@ -302,11 +304,13 @@ function Picker({
   );
 }
 
-/** Blue: works for the partner. Black: an independent rep firm. Gray: a state. */
-function Tag({ tone, children }: { tone: "partner" | "independent" | "state"; children: ReactNode }) {
+/** Blue: works for the partner. Black: an independent rep firm. Green: Anchor. Gray: a state. */
+function Tag({ tone, children }: { tone: "partner" | "independent" | "anchor" | "state"; children: ReactNode }) {
   const cls =
     tone === "partner"
       ? "bg-[#1D4ED8] text-white"
+      : tone === "anchor"
+      ? "bg-[var(--anchor-green)] text-white"
       : tone === "independent"
       ? "bg-black text-white"
       : "bg-[var(--mo-fill)] text-[var(--anchor-gray)]";
@@ -335,7 +339,7 @@ function PersonRow({ p, salesRegions }: { p: OemPerson; salesRegions: SalesRegio
           )}
 
           <div className="mt-2 flex flex-wrap items-center gap-1">
-            <Tag tone="partner">{p.company}</Tag>
+            {p.kind === "covering" ? <Tag tone="anchor">Anchor Products</Tag> : <Tag tone="partner">{p.company}</Tag>}
             {p.kind === "rep" && <Tag tone="independent">Independent rep</Tag>}
             {p.allStates ? (
               <Tag tone="state">All territories</Tag>

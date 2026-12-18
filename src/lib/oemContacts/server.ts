@@ -58,6 +58,23 @@ export async function loadOemDirectory(): Promise<OemDirectory[]> {
     throw new Error(err.message);
   }
 
+  // Whoever covers a territory with no rep firm is someone at Anchor (the
+  // sheet names them). Their email comes from their App profile.
+  const covering = Array.from(
+    new Set(((territories.data ?? []) as TerritoryRow[]).map((t) => (t.vacant || "").trim()).filter(Boolean))
+  );
+  const anchorEmail = new Map<string, string>();
+  if (covering.length) {
+    const { data: profs } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name,email,role")
+      .in("full_name", covering)
+      .in("role", ["admin", "anchor_rep"]);
+    for (const pr of (profs ?? []) as { full_name: string | null; email: string | null }[]) {
+      if (pr.full_name && pr.email) anchorEmail.set(pr.full_name.trim().toLowerCase(), pr.email);
+    }
+  }
+
   const contactsBy = new Map<string, ContactRow[]>();
   for (const c of (contacts.data ?? []) as ContactRow[]) {
     const list = contactsBy.get(c.territory_id) ?? [];
@@ -84,6 +101,7 @@ export async function loadOemDirectory(): Promise<OemDirectory[]> {
         states: t.states ?? [],
         repFirm: t.rep_firm,
         vacant: t.vacant,
+        vacantEmail: t.vacant ? anchorEmail.get(t.vacant.trim().toLowerCase()) ?? null : null,
         distributors: t.distributors,
         teamContactId: t.team_contact_id,
         contacts: (contactsBy.get(t.id) ?? []).map((c) => ({

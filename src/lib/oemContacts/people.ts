@@ -7,7 +7,7 @@
 import { REGION_NAMES, type OemDirectory } from "./shared";
 
 /** rep: an independent rep firm's person. staff: the partner's own employee.
- *  covering: named on a territory whose rep firm is vacant. */
+ *  covering: someone at Anchor named on a territory whose rep firm is vacant. */
 export type PersonKind = "rep" | "staff" | "covering";
 
 export type Distributor = { key: string; label: string };
@@ -115,9 +115,9 @@ export function buildPeople(oems: OemDirectory[]): { people: OemPerson[]; distri
           key: `${oem.id}|covering|${t.vacant}`,
           kind: "covering",
           name: t.vacant!.trim(),
-          title: "Covering while the rep firm is vacant",
+          title: `Covers ${oem.name} where there is no rep firm`,
           areas: [],
-          email: null,
+          email: t.vacantEmail,
           phone: null,
           firms: [],
           states: [],
