@@ -5,6 +5,8 @@
 // the state picker covers the rest. Same file as the website's
 // src/lib/portal/oemCities.ts — keep them in step.
 
+import { REGION_NAMES } from "./shared";
+
 const CITIES: Record<string, string> = {
   AL: "Birmingham,Montgomery,Huntsville,Mobile,Tuscaloosa,Hoover,Dothan,Auburn,Decatur,Madison,Florence,Gadsden,Vestavia Hills,Phenix City,Prattville,Opelika",
   AK: "Anchorage,Fairbanks,Juneau,Wasilla,Sitka,Ketchikan,Kenai,Kodiak,Palmer",
@@ -115,4 +117,100 @@ export function citiesFor(query: string): CityHit[] {
     out.push({ name: c.name, state: c.state });
   }
   return out.slice(0, 12);
+}
+
+/* ── Anything typed that names a place ─────────────────────────────────────
+ * A project address, a ZIP or postal code, a state (code or name) or a town,
+ * turned into the states it is in. "1200 Smith St, Houston, TX 77002" -> TX.
+ * `exact` is false for a town found only by its first letters ("Gulf" ->
+ * Gulfport): the list leans on those only when nothing else matches. */
+
+
+export type Place = { label: string; state: string; exact: boolean };
+
+// First three digits of a US ZIP -> state.
+const ZIP3: [number, number, string][] = [
+  [5, 5, "NY"], [6, 7, "PR"], [8, 8, "VI"], [9, 9, "PR"], [10, 27, "MA"], [28, 29, "RI"], [30, 38, "NH"],
+  [39, 49, "ME"], [50, 54, "VT"], [55, 55, "MA"], [56, 59, "VT"], [60, 69, "CT"], [70, 89, "NJ"],
+  [100, 149, "NY"], [150, 196, "PA"], [197, 199, "DE"], [200, 200, "DC"], [201, 201, "VA"], [202, 205, "DC"],
+  [206, 219, "MD"], [220, 246, "VA"], [247, 268, "WV"], [270, 289, "NC"], [290, 299, "SC"], [300, 319, "GA"],
+  [320, 339, "FL"], [341, 349, "FL"], [350, 369, "AL"], [370, 385, "TN"], [386, 397, "MS"], [398, 399, "GA"],
+  [400, 427, "KY"], [430, 458, "OH"], [460, 479, "IN"], [480, 499, "MI"], [500, 528, "IA"], [530, 549, "WI"],
+  [550, 567, "MN"], [569, 569, "DC"], [570, 577, "SD"], [580, 588, "ND"], [590, 599, "MT"], [600, 629, "IL"],
+  [630, 658, "MO"], [660, 679, "KS"], [680, 693, "NE"], [700, 714, "LA"], [716, 729, "AR"], [730, 732, "OK"],
+  [733, 733, "TX"], [734, 749, "OK"], [750, 799, "TX"], [800, 816, "CO"], [820, 831, "WY"], [832, 838, "ID"],
+  [840, 847, "UT"], [850, 865, "AZ"], [870, 884, "NM"], [885, 885, "TX"], [889, 898, "NV"], [900, 961, "CA"],
+  [967, 968, "HI"], [970, 979, "OR"], [980, 994, "WA"], [995, 999, "AK"],
+];
+
+// First letter of a Canadian postal code -> province.
+const POSTAL: Record<string, string> = {
+  A: "NL", B: "NS", C: "PE", E: "NB", G: "QC", H: "QC", J: "QC", K: "ON", L: "ON", M: "ON", N: "ON", P: "ON",
+  R: "MB", S: "SK", T: "AB", V: "BC", X: "NT", Y: "YT",
+};
+
+function zipState(zip: string): string | null {
+  const n = Number(zip.slice(0, 3));
+  return ZIP3.find(([lo, hi]) => n >= lo && n <= hi)?.[2] ?? null;
+}
+
+const nameOf = (code: string) => REGION_NAMES[code] || code;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function placesFor(query: string): Place[] {
+  const raw = query.trim();
+  if (!raw) return [];
+  const out = new Map<string, Place>();
+  const preciseCodes = new Set<string>();
+  const add = (label: string, state: string, exact = true) => {
+    const k = `${label.toLowerCase()}|${state}`;
+    if (!out.has(k)) out.set(k, { label, state, exact });
+  };
+
+  // ZIP codes (ZIP+4 too) and Canadian postal codes are as precise as it gets.
+  for (const m of raw.matchAll(/\b(\d{5})(?:-\d{4})?\b/g)) {
+    const st = zipState(m[1]);
+    if (st) {
+      add(m[1], st);
+      preciseCodes.add(st);
+    }
+  }
+  for (const m of raw.matchAll(/\b([A-Za-z])\d[A-Za-z]\s?\d[A-Za-z]\d\b/g)) {
+    const st = POSTAL[m[1].toUpperCase()];
+    if (st) {
+      add(m[0].toUpperCase(), st);
+      preciseCodes.add(st);
+    }
+  }
+
+  // A state code: the whole query ("tx"), or written as in an address
+  // (", TX" / "TX 77002"). Capitals only inside longer text, so "in" or "me"
+  // in a name isn't read as Indiana or Maine.
+  if (/^[A-Za-z]{2}$/.test(raw) && REGION_NAMES[raw.toUpperCase()]) add(nameOf(raw.toUpperCase()), raw.toUpperCase());
+  for (const m of raw.matchAll(/(?:^|[,\s])([A-Z]{2})(?=\s+\d{5}|\s*,|\s*$)/g)) {
+    if (REGION_NAMES[m[1]] && raw.length > 2) {
+      add(nameOf(m[1]), m[1]);
+      preciseCodes.add(m[1]);
+    }
+  }
+
+  // A state or province by name.
+  for (const [code, name] of Object.entries(REGION_NAMES)) {
+    if (new RegExp(`\\b${escapeRe(name)}\\b`, "i").test(raw)) add(name, code);
+  }
+
+  // Towns: each comma-separated part with no digits in it (a street line has
+  // a number), or the whole query.
+  const parts = raw.includes(",") ? raw.split(",").map((p) => p.trim()) : [raw];
+  for (const part of parts) {
+    if (!part || /\d/.test(part)) continue;
+    const exactHits = citiesFor(part).filter((c) => fold(c.name) === fold(part.replace(/\s+[A-Za-z]{2}$/, "")) || fold(c.name) === fold(part));
+    const hits = exactHits.length ? exactHits : citiesFor(part);
+    for (const c of hits) add(`${c.name}, ${c.state}`, c.state, exactHits.length > 0);
+  }
+
+  // A ZIP, postal code or state code says which state; a town or state name
+  // that disagrees ("Kansas" inside "Kansas City, MO") is dropped.
+  const all = [...out.values()];
+  return preciseCodes.size ? all.filter((p) => preciseCodes.has(p.state)) : all;
 }

@@ -1,22 +1,26 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Segmented, Surface } from "@/app/components/ui/kit";
 import { REGION_NAMES, telHref, type OemDirectory, type SalesRegion } from "@/lib/oemContacts/shared";
 import { buildPeople, type OemPerson } from "@/lib/oemContacts/people";
-import { citiesFor } from "@/lib/oemContacts/cities";
+import { placesFor } from "@/lib/oemContacts/cities";
 
-// Every OEM partner contact in one list: the independent rep firms' reps, the
-// partners' own staff, and whoever covers a territory with no rep firm. Tags
-// say who someone works for (blue: the partner; black: an independent rep
-// firm) and every state they cover. The filters do the finding. The website's
+// Every manufacturer contact in one list: the independent rep firms' reps, the
+// manufacturers' own staff, and the Anchor rep covering a territory with no
+// rep firm. Tags say who someone works for (blue: the manufacturer; black: an
+// independent rep firm; green: Anchor) and every state they cover.
+//
+// Finding people: one search box that takes a name, firm, distributor, Anchor
+// region or rep — or a project's town, ZIP, postal code, address or state —
+// plus one Filters menu (so the bar fits a phone) and Sort. The website's
 // OemContacts.tsx is the same screen — keep them in step.
 
 type Scope = "mine" | "all";
 type Kind = "" | "rep" | "staff" | "anchor";
 type Sort = "name" | "state" | "firm";
 
-const select = "h-9 max-w-full rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black";
+const select = "h-10 w-full rounded-[10px] border border-black/10 bg-white px-3 text-[14px] text-black";
 
 export default function OemPartnerDirectory({
   oems,
@@ -41,33 +45,67 @@ export default function OemPartnerDirectory({
   const [distributor, setDistributor] = useState("");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("name");
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // The Filters menu closes on a click outside it or Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   const picked = salesRegions.find((r) => r.id === salesRegion) ?? null;
-  const cities = useMemo(() => citiesFor(q), [q]);
-  const staffWord = oems.length === 1 ? `${oems[0].name} staff` : "Partner staff";
+  const maker = oems.find((o) => o.id === company) ?? null;
+  // People the manufacturer pick leaves, which decides what else is offered.
+  const pool = useMemo(() => (company ? people.filter((p) => p.companyId === company) : people), [people, company]);
 
-  // Choices offered by each picker come from the people actually on file.
+  // Type follows the manufacturer: only the kinds of contact it has.
+  const kindOptions = useMemo(() => {
+    const has = (k: OemPerson["kind"]) => pool.some((p) => p.kind === k);
+    const opts: { value: Kind; label: string }[] = [{ value: "", label: "Reps & staff" }];
+    if (has("rep")) opts.push({ value: "rep", label: maker ? `${maker.name} independent reps` : "Independent reps" });
+    if (has("staff")) opts.push({ value: "staff", label: maker ? `${maker.name} staff` : "Manufacturer staff" });
+    if (has("covering")) opts.push({ value: "anchor", label: "Anchor reps covering" });
+    return opts;
+  }, [pool, maker]);
+
   const stateOptions = useMemo(
     () =>
-      Array.from(new Set(people.flatMap((p) => p.states)))
+      Array.from(new Set(pool.flatMap((p) => p.states)))
         .map((c) => ({ code: c, name: REGION_NAMES[c] || c }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [people]
+    [pool]
   );
-  const firmOptions = useMemo(
+  const firmOptions = useMemo(() => Array.from(new Set(pool.flatMap((p) => p.firms))).sort((a, b) => a.localeCompare(b)), [pool]);
+  const distributorOptions = useMemo(() => {
+    const keys = new Set(pool.flatMap((p) => p.distributors.map((d) => d.key)));
+    return distributors.filter((d) => keys.has(d.key));
+  }, [pool, distributors]);
+
+  // What the search names as a place (town, ZIP, address, state) or as one of
+  // Anchor's regions / reps.
+  const needle = q.trim().toLowerCase();
+  const places = useMemo(() => placesFor(q), [q]);
+  const regionHits = useMemo(
     () =>
-      Array.from(new Set(people.filter((p) => !company || p.companyId === company).flatMap((p) => p.firms))).sort((a, b) =>
-        a.localeCompare(b)
-      ),
-    [people, company]
+      needle.length >= 3
+        ? salesRegions.filter((r) => r.region.toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle))
+        : [],
+    [salesRegions, needle]
   );
 
-  const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const cityStates = new Set(cities.map((c) => c.state));
-    const covers = (p: OemPerson, codes: (s: string) => boolean) => p.allStates || p.states.some(codes);
-    const list = people.filter((p) => {
-      if (company && p.companyId !== company) return false;
+  const { shown, hints } = useMemo(() => {
+    const covers = (p: OemPerson, test: (s: string) => boolean) => p.allStates || p.states.some(test);
+    const filtered = pool.filter((p) => {
       if (kind === "rep" && p.kind !== "rep") return false;
       if (kind === "staff" && p.kind !== "staff") return false;
       if (kind === "anchor" && p.kind !== "covering") return false;
@@ -76,27 +114,49 @@ export default function OemPartnerDirectory({
       } else if (picked) {
         if (!covers(p, (s) => picked.states.includes(s))) return false;
       } else if (scope === "mine" && !needle && !covers(p, (s) => mine.has(s))) {
-        // A search looks past "My states": a city or a firm elsewhere still turns up.
+        // A search looks past "My states": a project or firm elsewhere still turns up.
         return false;
       }
       if (firm && !p.firms.includes(firm)) return false;
       if (distributor && !p.distributors.some((d) => d.key === distributor)) return false;
-      if (!needle) return true;
-      return p.haystack.includes(needle) || (!p.allStates && p.states.some((s) => cityStates.has(s)));
+      return true;
     });
+    if (!needle) return { shown: filtered, hints: [] as string[] };
+
+    const textHits = filtered.filter((p) => p.haystack.includes(needle));
+    // A town found only by its first letters ("Gulf" -> Gulfport) counts only
+    // when the words match nobody by name, firm or distributor.
+    const usable = places.filter((pl) => pl.exact || textHits.length === 0);
+    const placeStates = new Set([...usable.map((pl) => pl.state), ...regionHits.flatMap((r) => r.states)]);
+    const hits = filtered.filter((p) => p.haystack.includes(needle) || (!p.allStates && p.states.some((s) => placeStates.has(s))));
+    const hintList = [
+      ...usable.map((pl) => (pl.label === (REGION_NAMES[pl.state] || pl.state) ? pl.label : `${pl.label} is in ${REGION_NAMES[pl.state] || pl.state}`)),
+      ...regionHits.map((r) => `Anchor ${r.region}: ${r.states.join(", ")}`),
+    ];
+    return { shown: hits, hints: Array.from(new Set(hintList)) };
+  }, [pool, kind, state, picked, scope, needle, mine, firm, distributor, places, regionHits]);
+
+  const sorted = useMemo(() => {
     const stateName = (p: OemPerson) => (p.allStates ? "~" : REGION_NAMES[p.states[0]] || p.states[0] || "~");
-    return list.sort((a, b) =>
+    return [...shown].sort((a, b) =>
       sort === "state"
         ? stateName(a).localeCompare(stateName(b)) || a.name.localeCompare(b.name)
         : sort === "firm"
         ? (a.firms[0] || "~").localeCompare(b.firms[0] || "~") || a.name.localeCompare(b.name)
         : a.name.localeCompare(b.name)
     );
-  }, [people, q, cities, company, kind, state, picked, scope, mine, firm, distributor, sort]);
+  }, [shown, sort]);
 
-  const filtered = Boolean(q || company || kind || state || salesRegion || firm || distributor);
-  const clear = () => {
-    setQ("");
+  // Active filters, shown as chips under the bar so nothing is hidden in the menu.
+  const chips: { label: string; clear: () => void }[] = [];
+  if (maker) chips.push({ label: maker.name, clear: () => setCompany("") });
+  if (kind) chips.push({ label: kindOptions.find((o) => o.value === kind)?.label || kind, clear: () => setKind("") });
+  if (state) chips.push({ label: REGION_NAMES[state] || state, clear: () => setState("") });
+  if (picked) chips.push({ label: `Anchor ${picked.region}`, clear: () => setSalesRegion("") });
+  if (firm) chips.push({ label: firm, clear: () => setFirm("") });
+  if (distributor)
+    chips.push({ label: distributors.find((d) => d.key === distributor)?.label || distributor, clear: () => setDistributor("") });
+  const clearAll = () => {
     setCompany("");
     setKind("");
     setState("");
@@ -105,16 +165,16 @@ export default function OemPartnerDirectory({
     setDistributor("");
   };
 
-  const firmsShown = new Set(shown.flatMap((p) => p.firms)).size;
-  // Territories with no partner staff of their own (Carlisle's Canadian ones)
-  // go through the team inbox.
+  const firmsShown = new Set(sorted.flatMap((p) => p.firms)).size;
+  // Territories with no assigned manufacturer contact (Carlisle's Canadian
+  // ones) go through that manufacturer's team inbox.
   const inboxes = oems.filter((o) => o.teamInbox && (!company || o.id === company));
 
   return (
     <div className="space-y-5">
       <Surface className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-[240px] flex-1">
+        <div ref={menuRef} className="relative flex flex-wrap items-center gap-2">
+          <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
             <label className="sr-only" htmlFor="oem-search">
               Search
             </label>
@@ -123,136 +183,219 @@ export default function OemPartnerDirectory({
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search a name, firm, distributor, state or city…"
+              placeholder="Search a name, firm, distributor, town, ZIP, address or state…"
               className="h-10 w-full rounded-[10px] border border-black/10 bg-white px-3 text-[14px] text-black outline-none focus:border-[var(--anchor-green)]"
             />
           </div>
-          {hasMine && (
-            <Segmented
-              ariaLabel="Which states"
-              value={state || picked ? null : scope}
-              onChange={(v) => {
-                setScope(v);
-                setState("");
-                setSalesRegion("");
-              }}
-              options={[
-                { value: "mine", label: `My states (${myStates.join(", ")})` },
-                { value: "all", label: "All states" },
-              ]}
-            />
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Picker
-            id="oem-company"
-            label="Company"
-            value={company}
-            onChange={(v) => {
-              setCompany(v);
-              setFirm("");
-            }}
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-controls="oem-filters"
+            className={`inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-[10px] border px-4 text-[14px] font-semibold sm:flex-none ${
+              open || chips.length || (hasMine && scope === "mine")
+                ? "border-[var(--anchor-green)] text-[var(--anchor-green)]"
+                : "border-black/10 text-black"
+            } bg-white`}
           >
-            <option value="">All companies</option>
-            {oems.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </Picker>
-          <Picker id="oem-kind" label="Type" value={kind} onChange={(v) => setKind(v as Kind)}>
-            <option value="">Reps &amp; staff</option>
-            <option value="rep">Independent reps</option>
-            <option value="staff">{staffWord}</option>
-            {people.some((p) => p.kind === "covering") && <option value="anchor">Anchor team covering</option>}
-          </Picker>
-          <Picker
-            id="oem-state"
-            label="State or province"
-            value={state}
-            onChange={(v) => {
-              setState(v);
-              setSalesRegion("");
-            }}
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+              <path d="M4 6h16M7 12h10M10 18h4" strokeLinecap="round" />
+            </svg>
+            Filters
+            {chips.length > 0 && (
+              <span className="rounded-full bg-[var(--anchor-green)] px-1.5 text-[11px] font-bold leading-[18px] text-white">{chips.length}</span>
+            )}
+          </button>
+          <label className="sr-only" htmlFor="oem-sort">
+            Sort
+          </label>
+          <select
+            id="oem-sort"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}
+            className="h-10 flex-1 rounded-[10px] border border-black/10 bg-white px-3 text-[14px] text-black sm:flex-none"
           >
-            <option value="">{hasMine && scope === "mine" && !picked ? "Pick a state…" : "Every state & province"}</option>
-            {stateOptions.map((r) => (
-              <option key={r.code} value={r.code}>
-                {r.name}
-              </option>
-            ))}
-          </Picker>
-          {salesRegions.length > 0 && (
-            <Picker
-              id="oem-sales-region"
-              label="Anchor sales region"
-              value={picked ? salesRegion : ""}
-              onChange={(v) => {
-                setSalesRegion(v);
-                setState("");
-              }}
-            >
-              <option value="">Any Anchor sales region</option>
-              {salesRegions.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name ? `${r.region} — ${r.name}` : r.region}
-                </option>
-              ))}
-            </Picker>
-          )}
-          <Picker id="oem-firm" label="Rep firm" value={firm} onChange={setFirm}>
-            <option value="">Any rep firm</option>
-            {firmOptions.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </Picker>
-          <Picker id="oem-distributor" label="Approved distributor" value={distributor} onChange={setDistributor}>
-            <option value="">Any distributor</option>
-            {distributors.map((d) => (
-              <option key={d.key} value={d.key}>
-                {d.label}
-              </option>
-            ))}
-          </Picker>
-          <Picker id="oem-sort" label="Sort" value={sort} onChange={(v) => setSort(v as Sort)}>
             <option value="name">Sort: Name</option>
             <option value="state">Sort: State</option>
             <option value="firm">Sort: Rep firm</option>
-          </Picker>
-          {filtered && (
-            <button
-              type="button"
-              onClick={clear}
-              className="h-9 rounded-full px-3 text-[13px] font-semibold text-[var(--anchor-green)] hover:bg-black/5"
+          </select>
+
+          {open && (
+            <div
+              id="oem-filters"
+              role="dialog"
+              aria-label="Filters"
+              className="absolute inset-x-0 top-full z-30 mt-2 max-h-[75vh] overflow-y-auto rounded-[18px] border border-black/10 bg-white p-4 shadow-xl sm:left-auto sm:w-[440px]"
             >
-              Clear filters
-            </button>
+              <div className="space-y-3">
+                {hasMine && (
+                  <Segmented
+                    ariaLabel="Which states"
+                    full
+                    value={state || picked ? null : scope}
+                    onChange={(v) => {
+                      setScope(v);
+                      setState("");
+                      setSalesRegion("");
+                    }}
+                    options={[
+                      { value: "mine", label: `My states (${myStates.join(", ")})` },
+                      { value: "all", label: "All states" },
+                    ]}
+                  />
+                )}
+                <Field label="Manufacturer" id="oem-company">
+                  <select
+                    id="oem-company"
+                    value={company}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setCompany(next);
+                      // Drop picks the new manufacturer doesn't have.
+                      setFirm("");
+                      setDistributor("");
+                      if (next && kind) {
+                        const wanted = kind === "anchor" ? "covering" : kind;
+                        if (!people.some((p) => p.companyId === next && p.kind === wanted)) setKind("");
+                      }
+                    }}
+                    className={select}
+                  >
+                    <option value="">All manufacturers</option>
+                    {oems.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Type" id="oem-kind">
+                  <select id="oem-kind" value={kind} onChange={(e) => setKind(e.target.value as Kind)} className={select}>
+                    {kindOptions.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="State or province" id="oem-state">
+                    <select
+                      id="oem-state"
+                      value={state}
+                      onChange={(e) => {
+                        setState(e.target.value);
+                        setSalesRegion("");
+                      }}
+                      className={select}
+                    >
+                      <option value="">Any</option>
+                      {stateOptions.map((r) => (
+                        <option key={r.code} value={r.code}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  {salesRegions.length > 0 && (
+                    <Field label="Anchor sales region" id="oem-sales-region">
+                      <select
+                        id="oem-sales-region"
+                        value={picked ? salesRegion : ""}
+                        onChange={(e) => {
+                          setSalesRegion(e.target.value);
+                          setState("");
+                        }}
+                        className={select}
+                      >
+                        <option value="">Any</option>
+                        {salesRegions.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name ? `${r.region} — ${r.name}` : r.region}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  )}
+                </div>
+                <Field label="Rep firm" id="oem-firm">
+                  <select id="oem-firm" value={firm} onChange={(e) => setFirm(e.target.value)} className={select}>
+                    <option value="">Any rep firm</option>
+                    {firmOptions.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Approved distributor" id="oem-distributor">
+                  <select id="oem-distributor" value={distributor} onChange={(e) => setDistributor(e.target.value)} className={select}>
+                    <option value="">Any distributor</option>
+                    {distributorOptions.map((d) => (
+                      <option key={d.key} value={d.key}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <div className="mt-4 flex items-center justify-between gap-2 border-t border-black/5 pt-3">
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  disabled={chips.length === 0}
+                  className="rounded-full px-3 py-2 text-[14px] font-semibold text-[var(--anchor-green)] hover:bg-black/5 disabled:opacity-40"
+                >
+                  Clear all
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="rounded-full bg-[var(--anchor-green)] px-5 py-2 text-[14px] font-semibold text-white"
+                >
+                  Show {sorted.length} {sorted.length === 1 ? "contact" : "contacts"}
+                </button>
+              </div>
+            </div>
           )}
         </div>
 
+        {chips.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {chips.map((c) => (
+              <button
+                key={c.label}
+                type="button"
+                onClick={c.clear}
+                aria-label={`Remove filter ${c.label}`}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--mo-fill)] px-2.5 py-1 text-[12.5px] font-medium text-black hover:bg-black/10"
+              >
+                {c.label}
+                <span aria-hidden className="text-black/50">
+                  ×
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <p className="text-[12px] text-[var(--anchor-gray)]">
-          {shown.length} {shown.length === 1 ? "contact" : "contacts"}
+          {sorted.length} {sorted.length === 1 ? "contact" : "contacts"}
           {firmsShown > 0 && ` · ${firmsShown} rep ${firmsShown === 1 ? "firm" : "firms"}`}
+          {hasMine && scope === "mine" && !state && !picked && !needle && ` · your states (${myStates.join(", ")})`}
           {picked && ` · Anchor ${picked.region}: ${picked.states.join(", ")}`}
-          {cities.length > 0 &&
-            ` · ${cities
-              .slice(0, 4)
-              .map((c) => `${c.name} is in ${REGION_NAMES[c.state] || c.state}`)
-              .join("; ")}${cities.length > 4 ? `; +${cities.length - 4} more` : ""}`}
+          {hints.length > 0 && ` · ${hints.slice(0, 4).join("; ")}${hints.length > 4 ? `; +${hints.length - 4} more` : ""}`}
         </p>
       </Surface>
 
-      {shown.length === 0 ? (
+      {sorted.length === 0 ? (
         <Surface className="px-6 py-12 text-center text-[14px] text-[var(--anchor-gray)]">
           Nobody matches. Loosen a filter or clear the search.
         </Surface>
       ) : (
         <Surface className="overflow-hidden">
           <ul className="divide-y divide-black/5">
-            {shown.map((p) => (
+            {sorted.map((p) => (
               <PersonRow key={p.key} p={p} salesRegions={salesRegions} />
             ))}
           </ul>
@@ -279,28 +422,14 @@ export default function OemPartnerDirectory({
   );
 }
 
-function Picker({
-  id,
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  children: ReactNode;
-}) {
+function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
   return (
-    <>
-      <label className="sr-only" htmlFor={id}>
+    <div>
+      <label htmlFor={id} className="mb-1 block text-[12px] font-semibold text-[var(--anchor-gray)]">
         {label}
       </label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={select}>
-        {children}
-      </select>
-    </>
+      {children}
+    </div>
   );
 }
 

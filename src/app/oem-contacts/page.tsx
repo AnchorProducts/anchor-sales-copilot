@@ -66,7 +66,7 @@ export default function OemContactsPage() {
           <div>
             <h1 className="text-[34px] font-bold leading-tight tracking-[-0.035em] text-black">OEM Partner Contacts</h1>
             <p className="mt-1 max-w-[680px] text-[15px] leading-snug text-[var(--anchor-gray)]">
-              Every rep and partner contact in one list. Filter by company, state, Anchor region, rep firm or distributor.
+              Every manufacturer rep and contact in one list. Search a name, firm, or a project&rsquo;s town, ZIP or address.
             </p>
           </div>
           {canEdit && (
