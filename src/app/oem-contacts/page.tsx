@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AppNavbar } from "@/app/components/ui/AppNavbar";
 import Link from "next/link";
 import { useViewAs } from "@/lib/role/viewAs";
-import { Segmented, Surface } from "@/app/components/ui/kit";
+import { Surface } from "@/app/components/ui/kit";
 import OemPartnerDirectory from "@/app/components/oemContacts/OemPartnerDirectory";
 import type { OemDirectoryResponse } from "@/lib/oemContacts/shared";
 
@@ -52,9 +52,7 @@ export default function OemContactsPage() {
     };
   }, [router]);
 
-  const [picked, setPicked] = useState<string | null>(null);
   const oems = state.kind === "ready" ? state.data.oems : [];
-  const oem = oems.find((o) => o.id === picked) ?? oems[0] ?? null;
   // Admins only — and an admin using "View as" sees what that role sees.
   const viewAs = useViewAs();
   const canEdit = state.kind === "ready" && state.data.canEdit && (!viewAs || viewAs === "admin");
@@ -77,17 +75,6 @@ export default function OemContactsPage() {
             </Link>
           )}
         </header>
-
-        {oems.length > 1 && oem && (
-          <div className="mb-4 overflow-x-auto">
-            <Segmented
-              ariaLabel="Company"
-              value={oem.id}
-              onChange={(v) => setPicked(v)}
-              options={oems.map((o) => ({ value: o.id, label: o.name }))}
-            />
-          </div>
-        )}
 
         {state.kind === "loading" && (
           <div className="flex items-center justify-center py-20" aria-live="polite">
@@ -115,7 +102,9 @@ export default function OemContactsPage() {
             Couldn&rsquo;t load the contacts. Pull to refresh or try again in a moment.
           </Surface>
         )}
-        {oem && state.kind === "ready" && <OemPartnerDirectory key={oem.id} oem={oem} myStates={state.data.myStates} salesRegions={state.data.salesRegions} />}
+        {state.kind === "ready" && oems.length > 0 && (
+          <OemPartnerDirectory oems={oems} myStates={state.data.myStates} salesRegions={state.data.salesRegions} />
+        )}
       </div>
     </main>
   );

@@ -23,17 +23,31 @@ import { citiesFor } from "@/lib/oemContacts/cities";
 
 type Scope = "mine" | "all";
 
+// One territory card, with the company it belongs to.
+type Row = { t: OemTerritory; oem: OemDirectory };
+
 export default function OemPartnerDirectory({
-  oem,
+  oems,
   myStates,
   salesRegions,
 }: {
-  oem: OemDirectory;
+  oems: OemDirectory[];
   myStates: string[];
   salesRegions: SalesRegion[];
 }) {
   const mine = useMemo(() => new Set(myStates.map((s) => s.toUpperCase())), [myStates]);
-  const hasMine = useMemo(() => oem.territories.some((t) => t.states.some((s) => mine.has(s))), [oem, mine]);
+  // "" = every company. As partners are added, each one can be looked at alone.
+  const [company, setCompany] = useState("");
+  const inView = useMemo(() => (company ? oems.filter((o) => o.id === company) : oems), [oems, company]);
+  const rows = useMemo<Row[]>(() => {
+    const all = inView.flatMap((oem) => oem.territories.map((t) => ({ t, oem })));
+    // One company keeps its own order; several interleave by state.
+    return inView.length > 1
+      ? all.sort((a, b) => a.t.label.localeCompare(b.t.label) || a.oem.name.localeCompare(b.oem.name))
+      : all;
+  }, [inView]);
+
+  const hasMine = useMemo(() => rows.some(({ t }) => t.states.some((s) => mine.has(s))), [rows, mine]);
   const [scope, setScope] = useState<Scope>(hasMine ? "mine" : "all");
   // At most one of these is set; each clears the other.
   const [salesRegion, setSalesRegion] = useState("");
@@ -41,13 +55,16 @@ export default function OemPartnerDirectory({
   const [q, setQ] = useState("");
 
   const regionOptions = useMemo(() => {
-    const codes = Array.from(new Set(oem.territories.flatMap((t) => t.states)));
+    const codes = Array.from(new Set(rows.flatMap(({ t }) => t.states)));
     return codes
       .map((c) => ({ code: c, name: REGION_NAMES[c] || c }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [oem]);
+  }, [rows]);
 
-  const team = useMemo(() => new Map(oem.team.map((p) => [p.id, p])), [oem]);
+  const teams = useMemo(
+    () => new Map(oems.map((o) => [o.id, new Map(o.team.map((p) => [p.id, p]))])),
+    [oems]
+  );
 
   const picked = salesRegions.find((r) => r.id === salesRegion) ?? null;
 
@@ -57,7 +74,7 @@ export default function OemPartnerDirectory({
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const cityStates = new Set(cities.map((c) => c.state));
-    return oem.territories.filter((t) => {
+    return rows.filter(({ t, oem }) => {
       if (region) {
         if (!t.states.includes(region)) return false;
       } else if (picked) {
@@ -66,28 +83,19 @@ export default function OemPartnerDirectory({
         // A search looks past "My states": a city or a firm elsewhere still turns up.
         return false;
       }
-      return !needle || territoryHaystack(t).includes(needle) || t.states.some((s) => cityStates.has(s));
+      return (
+        !needle ||
+        territoryHaystack(t).includes(needle) ||
+        oem.name.toLowerCase().includes(needle) ||
+        t.states.some((s) => cityStates.has(s))
+      );
     });
-  }, [oem, q, cities, region, picked, scope, mine]);
+  }, [rows, q, cities, region, picked, scope, mine]);
 
-  const people = shown.reduce((n, t) => n + t.contacts.length, 0);
+  const people = shown.reduce((n, { t }) => n + t.contacts.length, 0);
 
   return (
     <div className="space-y-5">
-      {/* Who's who. The people on each card work for an independent firm that
-          represents only that partner — dedicated, but not its employees. */}
-      <div className="rounded-[16px] border border-[var(--anchor-green)]/20 bg-[var(--anchor-green)]/[0.05] px-4 py-3 text-[13.5px] leading-relaxed text-black/75">
-        <span className="font-semibold text-black">{oem.name} is represented by its own independent rep firms.</span> Each state shows
-        the {oem.name} rep firm for that territory and its reps &mdash; they sell {oem.name} only, but the firm is independently owned, so they aren&rsquo;t {oem.name} employees.
-        {(oem.team.length > 0 || oem.teamInbox) && (
-          <>
-            {" "}
-            {oem.name}&rsquo;s own staff are the {oem.teamLabel.toLowerCase()}: the {oem.territoryContactLabel.toLowerCase()} on each
-            card, and the full team at the bottom.
-          </>
-        )}
-      </div>
-
       <Surface className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-3">
           {hasMine && (
@@ -105,6 +113,22 @@ export default function OemPartnerDirectory({
               ]}
             />
           )}
+          <label className="sr-only" htmlFor="oem-company">
+            Company
+          </label>
+          <select
+            id="oem-company"
+            value={company}
+            onChange={(e) => setCompany(e.target.value)}
+            className="h-9 max-w-full rounded-[10px] border border-black/10 bg-white px-3 text-[13px] text-black"
+          >
+            <option value="">All companies</option>
+            {oems.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
           {salesRegions.length > 0 && (
             <>
               <label className="sr-only" htmlFor="oem-sales-region">
@@ -178,12 +202,12 @@ export default function OemPartnerDirectory({
         </Surface>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {shown.map((t) => (
+          {shown.map(({ t, oem }) => (
             <TerritoryCard
               key={t.id}
               t={t}
               partner={oem.name}
-              assigned={t.teamContactId ? team.get(t.teamContactId) ?? null : null}
+              assigned={t.teamContactId ? teams.get(oem.id)?.get(t.teamContactId) ?? null : null}
               assignedLabel={oem.territoryContactLabel}
               inbox={oem.teamInbox}
               anchorRegions={salesRegionsFor(t, salesRegions)}
@@ -192,19 +216,39 @@ export default function OemPartnerDirectory({
         </div>
       )}
 
-      {(oem.team.length > 0 || oem.teamInbox) && (
-        <TeamCard
-          team={oem.team}
-          inbox={oem.teamInbox}
-          title={`${oem.name} ${oem.teamLabel.toLowerCase()}`}
-          partner={oem.name}
-        />
-      )}
+      {inView
+        .filter((o) => o.team.length > 0 || o.teamInbox)
+        .map((o) => (
+          <TeamCard
+            key={o.id}
+            team={o.team}
+            inbox={o.teamInbox}
+            title={`${o.name} ${o.teamLabel.toLowerCase()}`}
+            partner={o.name}
+          />
+        ))}
 
       <p className="text-[12px] text-[var(--anchor-gray)]">
-        {oem.notes ? `${oem.notes}. ` : ""}Something out of date? Tell an admin; they can fix it in Admin → OEM Partner Contacts.
+        {inView
+          .filter((o) => o.notes)
+          .map((o) => `${o.notes}. `)
+          .join("")}
+        Something out of date? Tell an admin; they can fix it in Admin → OEM Partner Contacts.
       </p>
     </div>
+  );
+}
+
+/** Blue: the partner's own staff. Black: an independent rep firm's people. */
+function Tag({ kind, children }: { kind: "partner" | "independent"; children: React.ReactNode }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2 py-[2px] text-[10.5px] font-semibold leading-tight text-white ${
+        kind === "partner" ? "bg-[#1D4ED8]" : "bg-black"
+      }`}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -227,7 +271,10 @@ function TerritoryCard({
     <Surface className="flex flex-col overflow-hidden">
       <div className="border-b border-black/5 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-[17px] font-semibold leading-tight tracking-[-0.01em] text-black">{t.label}</h2>
+          <div className="min-w-0">
+            <h2 className="text-[17px] font-semibold leading-tight tracking-[-0.01em] text-black">{t.label}</h2>
+            <div className="mt-0.5 text-[12px] font-medium text-[var(--anchor-gray)]">{partner}</div>
+          </div>
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
             {t.states.map((s) => (
               <span key={s} className="rounded-full bg-[var(--mo-fill)] px-2 py-[2px] text-[11px] font-semibold text-[var(--anchor-gray)]">
@@ -240,11 +287,11 @@ function TerritoryCard({
 
       {/* 1 · The independent firm that represents the partner here, and its reps. */}
       <div className="px-4 pt-3">
-        <div className={eyebrow}>
-          {partner} rep firm <span className="normal-case tracking-normal">· independent</span>
-        </div>
-        <div className="mt-0.5 text-[14px] font-semibold text-[var(--anchor-green)]">
-          {t.repFirm ?? (t.vacant ? `Vacant — ${t.vacant} covering` : "None listed")}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[14px] font-semibold text-[var(--anchor-green)]">
+            {t.repFirm ?? (t.vacant ? `Rep firm vacant — ${t.vacant} covering` : "No rep firm listed")}
+          </span>
+          {t.repFirm && <Tag kind="independent">Independent rep</Tag>}
         </div>
       </div>
 
@@ -269,17 +316,18 @@ function TerritoryCard({
       {/* 2 · The partner's own employee for this territory. */}
       {(assigned || inbox) && (
         <div className="border-t border-black/5 px-4 py-3 text-[13px]">
-          <div className={eyebrow}>
-            {partner} {assignedLabel.toLowerCase()} <span className="font-medium normal-case tracking-normal">· {partner} employee</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] font-medium text-[var(--anchor-gray)]">{assignedLabel}</span>
+            <Tag kind="partner">{partner}</Tag>
           </div>
           {assigned ? (
             <>
-              <div className="mt-0.5 text-[14px] font-semibold text-black">{assigned.name}</div>
+              <div className="mt-1 text-[14px] font-semibold text-black">{assigned.name}</div>
               <ContactLinks email={assigned.email} phone={assigned.phone} />
             </>
           ) : (
             <>
-              <div className="mt-0.5 text-[14px] font-semibold text-black">Team inbox</div>
+              <div className="mt-1 text-[14px] font-semibold text-black">Team inbox</div>
               <ContactLinks email={inbox} />
             </>
           )}
@@ -306,8 +354,6 @@ function TerritoryCard({
     </Surface>
   );
 }
-
-const eyebrow = "text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--anchor-gray)]";
 
 function ContactLinks({ email, phone }: { email?: string | null; phone?: string | null }) {
   if (!email && !phone) return null;
@@ -340,8 +386,10 @@ function TeamCard({
 }) {
   return (
     <Surface className="p-4">
-      <div className={eyebrow}>{partner} employees</div>
-      <h2 className="mt-0.5 text-[17px] font-semibold tracking-[-0.01em] text-black">{title}</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-black">{title}</h2>
+        <Tag kind="partner">{partner}</Tag>
+      </div>
       {inbox && (
         <p className="mt-0.5 text-[13px] text-[var(--anchor-gray)]">
           Anyone on the team can help, or email the shared inbox:{" "}
