@@ -75,10 +75,10 @@ export default function OemPartnerDirectory({
   return (
     <div className="space-y-5">
       {/* Who's who. The people on each card work for an independent firm that
-          represents the partner, not for the partner itself. */}
+          represents only that partner — dedicated, but not its employees. */}
       <div className="rounded-[16px] border border-[var(--anchor-green)]/20 bg-[var(--anchor-green)]/[0.05] px-4 py-3 text-[13.5px] leading-relaxed text-black/75">
-        <span className="font-semibold text-black">{oem.name} sells through independent rep firms.</span> Each state shows the
-        firm that represents {oem.name} there and that firm&rsquo;s reps &mdash; they work for the rep firm, not for {oem.name}.
+        <span className="font-semibold text-black">{oem.name} is represented by its own independent rep firms.</span> Each state shows
+        the {oem.name} rep firm for that territory and its reps &mdash; they sell {oem.name} only, but the firm is independently owned, so they aren&rsquo;t {oem.name} employees.
         {(oem.team.length > 0 || oem.teamInbox) && (
           <>
             {" "}
@@ -240,7 +240,9 @@ function TerritoryCard({
 
       {/* 1 · The independent firm that represents the partner here, and its reps. */}
       <div className="px-4 pt-3">
-        <div className={eyebrow}>Independent rep firm</div>
+        <div className={eyebrow}>
+          {partner} rep firm <span className="normal-case tracking-normal">· independent</span>
+        </div>
         <div className="mt-0.5 text-[14px] font-semibold text-[var(--anchor-green)]">
           {t.repFirm ?? (t.vacant ? `Vacant — ${t.vacant} covering` : "None listed")}
         </div>
